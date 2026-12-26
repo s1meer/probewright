@@ -240,3 +240,18 @@ Also added the weekly-tagging procedure itself to `AGENTS.md`'s daily
 loop (step g): tag on each week's last build day once its done condition
 is met and CI is green, `v0.0.1`…`v0.1.0` across Weeks 1–10, never over
 red CI.
+
+### Later still: folded fix — guard top-level reserved keys
+
+Added the two test cases requested as a follow-up to the `rule.args`
+dangerous-key fix: a top-level action with a real own `__proto__` key and
+one with a real own `constructor` key (both built via `JSON.parse`),
+confirming the existing per-branch `.strict()` on `actionSchema` already
+rejects them — no source change needed, since `.strict()` checks
+`Object.keys` against the declared shape and `JSON.parse` makes these real
+own keys, unlike an object literal.
+
+**Commit:** `39af1c6` (Implementer, `day/2026-12-26-reserved-keys-test`),
+merge commit.
+
+**Tests:** 111 passed, 100% coverage unchanged.
