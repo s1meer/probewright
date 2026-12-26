@@ -25,7 +25,16 @@ export const assertionSchema = z.discriminatedUnion('kind', [
     .object({
       kind: z.literal('rule'),
       rule: z.string(),
-      args: z.record(z.string()),
+      // Check raw input: JSON.parse creates a real own `__proto__` property, which z.record drops when rebuilding.
+      args: z
+        .record(z.string())
+        .and(
+          z.custom<Record<string, string>>((args) =>
+            ['__proto__', 'constructor', 'prototype'].every(
+              (key) => !Object.keys(Object(args)).includes(key),
+            ),
+          ),
+        ),
     })
     .strict(),
 ]);
