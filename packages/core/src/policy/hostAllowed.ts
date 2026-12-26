@@ -1,9 +1,7 @@
 export function hostAllowed(input: string, allowedHosts: string[]): boolean {
   let url: URL;
   try {
-    url = input.includes('://')
-      ? new URL(input)
-      : new URL('https://' + input);
+    url = input.includes('://') ? new URL(input) : new URL('https://' + input);
   } catch {
     return false;
   }

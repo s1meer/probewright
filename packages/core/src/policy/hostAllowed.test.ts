@@ -111,8 +111,11 @@ const cases: Array<{
   },
 ];
 
-describe.each(cases)('hostAllowed', ({ input, allowedHosts, expected, label }) => {
-  it(label, () => {
-    expect(hostAllowed(input, allowedHosts)).toBe(expected);
-  });
-});
+describe.each(cases)(
+  'hostAllowed',
+  ({ input, allowedHosts, expected, label }) => {
+    it(label, () => {
+      expect(hostAllowed(input, allowedHosts)).toBe(expected);
+    });
+  },
+);

@@ -5,7 +5,11 @@ import { type Action } from '../types.js';
 const allowedHosts = ['example.com', 'api.example.com'];
 
 const navigate = (url: string): Action => ({ kind: 'navigate', url });
-const click = (ref: string, why: string): Action => ({ kind: 'click', ref, why });
+const click = (ref: string, why: string): Action => ({
+  kind: 'click',
+  ref,
+  why,
+});
 
 const cases: Array<{
   actions: Action[];
@@ -92,20 +96,25 @@ const cases: Array<{
   },
 ];
 
-describe.each(cases)('checkBatch', ({ actions, label, expectOk, expectIndex, expectReasonContains }) => {
-  it(label, () => {
-    const result = checkBatch(actions, allowedHosts, 8);
-    if (expectOk) {
-      expect(result).toEqual({ ok: true });
-    } else {
-      expect(result.ok).toBe(false);
-      expect('index' in result).toBe(true);
-      if (expectIndex !== undefined) {
-        expect((result as { index: number }).index).toBe(expectIndex);
+describe.each(cases)(
+  'checkBatch',
+  ({ actions, label, expectOk, expectIndex, expectReasonContains }) => {
+    it(label, () => {
+      const result = checkBatch(actions, allowedHosts, 8);
+      if (expectOk) {
+        expect(result).toEqual({ ok: true });
+      } else {
+        expect(result.ok).toBe(false);
+        expect('index' in result).toBe(true);
+        if (expectIndex !== undefined) {
+          expect((result as { index: number }).index).toBe(expectIndex);
+        }
+        if (expectReasonContains !== undefined) {
+          expect((result as { reason: string }).reason).toContain(
+            expectReasonContains,
+          );
+        }
       }
-      if (expectReasonContains !== undefined) {
-        expect((result as { reason: string }).reason).toContain(expectReasonContains);
-      }
-    }
-  });
-});
+    });
+  },
+);

@@ -2,8 +2,7 @@ import { hostAllowed } from './hostAllowed.js';
 import { type Action } from '../types.js';
 
 export type BatchResult =
-  | { ok: true }
-  | { ok: false; index: number; reason: string };
+  { ok: true } | { ok: false; index: number; reason: string };
 
 const KNOWN_KINDS: Action['kind'][] = [
   'navigate',
