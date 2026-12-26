@@ -5,8 +5,6 @@ export type BatchResult =
   | { ok: true }
   | { ok: false; index: number; reason: string };
 
-const MAX_BATCH = 8;
-
 const KNOWN_KINDS: Action['kind'][] = [
   'navigate',
   'click',
@@ -22,9 +20,14 @@ const KNOWN_KINDS: Action['kind'][] = [
 export function checkBatch(
   actions: Action[],
   allowedHosts: string[],
+  maxActionsPerBatch: number,
 ): BatchResult {
-  if (actions.length > MAX_BATCH) {
-    return { ok: false, index: actions.length, reason: 'batch exceeds 8 actions' };
+  if (actions.length > maxActionsPerBatch) {
+    return {
+      ok: false,
+      index: actions.length,
+      reason: `batch exceeds ${maxActionsPerBatch} actions`,
+    };
   }
 
   for (let i = 0; i < actions.length; i++) {

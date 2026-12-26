@@ -50,11 +50,16 @@ const cases: Array<{
     expectIndex: 0,
     expectReasonContains: 'unknown action kind',
   },
+  {
+    actions: Array.from({ length: 8 }, () => navigate('https://example.com')),
+    label: 'in-scope batch of 8 navigates is accepted',
+    expectOk: true,
+  },
 ];
 
 describe.each(cases)('checkBatch', ({ actions, label, expectOk, expectIndex, expectReasonContains }) => {
   it(label, () => {
-    const result = checkBatch(actions, allowedHosts);
+    const result = checkBatch(actions, allowedHosts, 8);
     if (expectOk) {
       expect(result).toEqual({ ok: true });
     } else {

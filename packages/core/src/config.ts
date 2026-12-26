@@ -17,14 +17,17 @@ const scopeSchema = z.object({
 });
 
 const budgetsSchema = z.object({
-  maxSteps: z.number().int().positive().default(40),
+  /** Maximum number of steps allowed in a single run/scan. */
+  maxStepsPerRun: z.number().int().min(1).default(40),
+  /** Maximum number of actions allowed in a single planned batch (enforced by checkBatch; schema caps at 8). */
+  maxActionsPerBatch: z.number().int().min(1).max(8).default(8),
 });
 
 export const qaConfigSchema = z.object({
   baseUrl: z.string().url(),
   scope: scopeSchema,
   scan: scanSchema.default({ mode: 'off', allowActive: false }),
-  budgets: budgetsSchema.default({ maxSteps: 40 }),
+  budgets: budgetsSchema.default({ maxStepsPerRun: 40, maxActionsPerBatch: 8 }),
   models: z.object({
     planner: modelSchema,
     writer: modelSchema,

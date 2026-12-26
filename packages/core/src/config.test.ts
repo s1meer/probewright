@@ -8,7 +8,7 @@ const base: QaConfig = {
     authorizedBy: 'Sameer Ray owns these hosts and authorizes testing',
   },
   scan: { mode: 'off', allowActive: false },
-  budgets: { maxSteps: 40 },
+  budgets: { maxStepsPerRun: 40, maxActionsPerBatch: 8 },
   models: {
     planner: { provider: 'acme', model: 'planner-1' },
     writer: { provider: 'acme', model: 'writer-1' },
@@ -25,18 +25,20 @@ describe('parseQaConfig defaults', () => {
     } as unknown);
     expect(config.scan.mode).toBe('off');
     expect(config.scan.allowActive).toBe(false);
-    expect(config.budgets.maxSteps).toBe(40);
+    expect(config.budgets.maxStepsPerRun).toBe(40);
+    expect(config.budgets.maxActionsPerBatch).toBe(8);
   });
 
   it('parses a full config without defaults', () => {
     const config = parseQaConfig({
       ...base,
       scan: { mode: 'active', allowActive: true },
-      budgets: { maxSteps: 10 },
+      budgets: { maxStepsPerRun: 10, maxActionsPerBatch: 5 },
     });
     expect(config.scan.mode).toBe('active');
     expect(config.scan.allowActive).toBe(true);
-    expect(config.budgets.maxSteps).toBe(10);
+    expect(config.budgets.maxStepsPerRun).toBe(10);
+    expect(config.budgets.maxActionsPerBatch).toBe(5);
     expect(config.baseUrl).toBe('https://app.example.com');
   });
 });
@@ -90,6 +92,24 @@ describe('parseQaConfig failures', () => {
     const badScan = { mode: 'fast', allowActive: false };
     expect(() =>
       parseQaConfig({ ...base, scan: badScan } as unknown),
+    ).toThrow();
+  });
+
+  it('fails when maxActionsPerBatch exceeds 8', () => {
+    expect(() =>
+      parseQaConfig({ ...base, budgets: { maxActionsPerBatch: 9 } as unknown }),
+    ).toThrow();
+  });
+
+  it('fails when maxActionsPerBatch is below 1', () => {
+    expect(() =>
+      parseQaConfig({ ...base, budgets: { maxActionsPerBatch: 0 } as unknown }),
+    ).toThrow();
+  });
+
+  it('fails when maxStepsPerRun is below 1', () => {
+    expect(() =>
+      parseQaConfig({ ...base, budgets: { maxStepsPerRun: 0 } as unknown }),
     ).toThrow();
   });
 });
