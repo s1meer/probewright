@@ -35,7 +35,16 @@ type EffectFn = (action: Action) => Effect;
 export const EFFECTS: Record<ActionKind, EffectFn> = {
   navigate: (action) => {
     const a = action as Extract<Action, { kind: 'navigate' }>;
-    return { kind: 'navigate', host: new URL(a.url).host };
+    let url: URL;
+    try {
+      url = new URL(a.url);
+    } catch {
+      return { kind: 'navigate', host: '' };
+    }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      return { kind: 'navigate', host: '' };
+    }
+    return { kind: 'navigate', host: url.host };
   },
   click: (action) => {
     const a = action as Extract<Action, { kind: 'click' }>;

@@ -32,6 +32,41 @@ const cases: Array<{
     expectReasonContains: 'exceeds 8 actions',
   },
   {
+    actions: [navigate('not a url')],
+    label: 'malformed navigate "not a url" rejects the batch without throwing',
+    expectOk: false,
+    expectIndex: 0,
+    expectReasonContains: 'invalid or non-http(s) URL',
+  },
+  {
+    actions: [navigate('')],
+    label: 'empty navigate url rejects the batch without throwing',
+    expectOk: false,
+    expectIndex: 0,
+    expectReasonContains: 'invalid or non-http(s) URL',
+  },
+  {
+    actions: [navigate('javascript:alert(1)')],
+    label: 'javascript: navigate rejects the batch without throwing',
+    expectOk: false,
+    expectIndex: 0,
+    expectReasonContains: 'invalid or non-http(s) URL',
+  },
+  {
+    actions: [navigate('http://')],
+    label: 'incomplete http:// navigate rejects the batch without throwing',
+    expectOk: false,
+    expectIndex: 0,
+    expectReasonContains: 'invalid or non-http(s) URL',
+  },
+  {
+    actions: [navigate('a'.repeat(5000))],
+    label: '5000-char garbage navigate rejects the batch without throwing',
+    expectOk: false,
+    expectIndex: 0,
+    expectReasonContains: 'invalid or non-http(s) URL',
+  },
+  {
     actions: [
       click('b1', 'x'),
       click('b2', 'x'),

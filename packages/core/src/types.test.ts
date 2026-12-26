@@ -7,6 +7,26 @@ const cases: Array<{ action: Action; expected: Effect }> = [
     expected: { kind: 'navigate', host: 'example.com' },
   },
   {
+    action: { kind: 'navigate', url: 'not a url' },
+    expected: { kind: 'navigate', host: '' },
+  },
+  {
+    action: { kind: 'navigate', url: '' },
+    expected: { kind: 'navigate', host: '' },
+  },
+  {
+    action: { kind: 'navigate', url: 'javascript:alert(1)' },
+    expected: { kind: 'navigate', host: '' },
+  },
+  {
+    action: { kind: 'navigate', url: 'http://' },
+    expected: { kind: 'navigate', host: '' },
+  },
+  {
+    action: { kind: 'navigate', url: 'ftp://example.com' },
+    expected: { kind: 'navigate', host: '' },
+  },
+  {
     action: { kind: 'click', ref: 'btn-1', why: 'Submit the form' },
     expected: { kind: 'submit' },
   },

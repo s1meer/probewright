@@ -17,6 +17,19 @@ const KNOWN_KINDS: Action['kind'][] = [
   'done',
 ];
 
+function parseNavigateHost(url: string): string | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return null;
+  }
+  return parsed.hostname.toLowerCase();
+}
+
 export function checkBatch(
   actions: Action[],
   allowedHosts: string[],
@@ -42,12 +55,18 @@ export function checkBatch(
         reason: `unknown action kind: ${String(action.kind)}`,
       };
     }
-    if (action.kind === 'navigate' && !hostAllowed(action.url, allowedHosts)) {
-      return {
-        ok: false,
-        index: i,
-        reason: `off-scope navigate: ${action.url}`,
-      };
+    if (action.kind === 'navigate') {
+      const host = parseNavigateHost(action.url);
+      if (host === null) {
+        return { ok: false, index: i, reason: 'invalid or non-http(s) URL' };
+      }
+      if (!hostAllowed(action.url, allowedHosts)) {
+        return {
+          ok: false,
+          index: i,
+          reason: `off-scope navigate: ${action.url}`,
+        };
+      }
     }
   }
 
