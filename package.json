@@ -1,0 +1,20 @@
+{
+  "name": "probewright",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Probewright monorepo",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "test": "turbo run test",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck"
+  },
+  "devDependencies": {
+    "turbo": "^2.4.0"
+  },
+  "packageManager": "pnpm@10.28.2"
+}
