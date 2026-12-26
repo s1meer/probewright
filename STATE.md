@@ -35,11 +35,12 @@ Open items:
   worktree's checked-out file — don't `git reset --hard`/`checkout` in
   `../probewright-review`, it would overwrite it with the Implementer-style
   tracked version.
-- `AGENTS.md`'s guidance to reuse one `--session <date-slug>` all day for an
-  `opencode run` helper doesn't hold with the installed `opencode` version —
-  it rejects a session id that doesn't start with `ses`. First call of the
-  day must omit `--session`; reuse the minted id for same-day follow-ups.
-  `AGENTS.md` itself hasn't been corrected yet.
+- `src/parser/actions.ts`'s `rule.check.args` is `z.record(z.string())`,
+  which accepts any key name including `__proto__`/`constructor`/
+  `prototype`. Zod's own output construction happens to neutralize
+  `__proto__` as live prototype pollution, but the schema doesn't reject
+  the key — sloppy for a policy gate. Follow-up task queued for the
+  Implementer, not yet fixed.
 
 Next: Week 2, Day 2 — see `PLAN.md` for the item once chosen.
 

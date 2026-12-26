@@ -80,11 +80,13 @@ open and `hc send` into; continuing a conversation means invoking it again
 with its own session flag. In outline:
 
 - **Start a helper (and send its first task in the same call):**
-  `hc run --bg --name <name> --cwd <folder> opencode run --auto --session <id> "<task>"`
+  `hc run --bg --name <name> --cwd <folder> opencode run --auto "<task>"`
   — the Implementer in `../probewright-build` (no `--model`, its default),
   the Reviewer in `../probewright-review` with
-  `--model opencode/deepseek-v4.1-flash-free`. Pick the session id once per day
-  (e.g. the date-slug) and reuse it for every call to that helper that day.
+  `--model opencode/deepseek-v4.1-flash-free`. Omit `--session` on this
+  first call: the installed `opencode` rejects an arbitrary id (it must
+  start with `ses_`), so there is no date-slug to pick in advance — it
+  mints one and prints it in the run's own output.
   `--auto` is required: a permission that's neither allowed nor denied falls
   to `ask`, and OpenCode's own docs say `ask_user` degrades to `deny` with
   no terminal attached to answer it. A headless smoke test
@@ -101,9 +103,11 @@ with its own session flag. In outline:
   these agents don't write those files directly.
 - **Send a follow-up (e.g. "fix this"):** not `hc send` — start a _new_
   `hc run --bg --name <name> --cwd <folder> opencode run --auto --session
-<id> "<fix>"` with the same session id, so the helper picks the
-  conversation back up. Remove the old, now-exited terminal first
-  (`hc rm <name>`) so the name is free to reuse.
+<ses_id> "<fix>"`, using the `ses_...` id minted by that helper's first
+  run this day (read it back from that run's output, e.g. `hc read <name>`
+  before it's removed), so the helper picks the conversation back up.
+  Remove the old, now-exited terminal first (`hc rm <name>`) so the name is
+  free to reuse.
 - **Stop it:** `hc kill <name>; hc rm <name>` once its output is captured —
   usually a no-op by then, since `opencode run` exits on its own.
 

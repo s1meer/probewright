@@ -29,15 +29,15 @@ ahead of schedule.
 **Done when:** the parser returns three tests from the example files and the
 demo app runs through login, quote, Review and history.
 
-| Day | Date       | Item | Commit | Status |
-| --- | ---------- | ---- | ------ | ------ |
-| Sat | 2027-01-02 | Action JSON parser: zod discriminated union on `kind`, strict per-branch, reject unknown kinds and extra keys                                                       | `e5e6e75`                                                                   | done   |
-| Sun | 2027-01-03 |      |        |        |
-| Mon | 2027-01-04 |      |        |        |
-| Tue | 2027-01-05 |      |        |        |
-| Wed | 2027-01-06 |      |        |        |
-| Thu | 2027-01-07 |      |        |        |
-| Fri | 2027-01-08 |      |        |        |
+| Day | Date       | Item                                                                                                          | Commit    | Status |
+| --- | ---------- | ------------------------------------------------------------------------------------------------------------- | --------- | ------ |
+| Sat | 2027-01-02 | Action JSON parser: zod discriminated union on `kind`, strict per-branch, reject unknown kinds and extra keys | `e5e6e75` | done   |
+| Sun | 2027-01-03 |                                                                                                               |           |        |
+| Mon | 2027-01-04 |                                                                                                               |           |        |
+| Tue | 2027-01-05 |                                                                                                               |           |        |
+| Wed | 2027-01-06 |                                                                                                               |           |        |
+| Thu | 2027-01-07 |                                                                                                               |           |        |
+| Fri | 2027-01-08 |                                                                                                               |           |        |
 
 ## Week 3, Jan 9 – Jan 15: the browser adapter
 
@@ -161,3 +161,13 @@ using only the README.
 
 Publishing to npm, making the repo public, and posting about it are separate
 decisions after Week 10, once the launch checklist is done.
+
+## Future ideas (not scheduled)
+
+- **Bug-bounty repro mode (v2):** once a human has found a bug by hand,
+  Probewright writes a clean, plain-English `.qa.md` reproduction of it with
+  video attached. Runs only against hosts a program's written scope and
+  automation rules already allow — the same `scope.allowedHosts` /
+  `authorizedBy` gate as every other run, not a separate carve-out. Not
+  scheduled into any week yet; revisit once the core loop (parser, browser
+  adapter, reports) is done.
