@@ -158,6 +158,15 @@ Never fix its code silently — the fix has to come from the Implementer.
 f. When green: merge to `main`, update `PLAN.md` status, add today's
 `JOURNAL.md` entry, rewrite `STATE.md`, run `scripts/whoami.sh`, then
 `git push`. Stop the helpers (`hc kill`/`hc rm`).
+g. **Last build day of the week (Friday) only:** once that week's
+`PLAN.md` "Done when" condition is met and CI is green on `main` at the
+merge commit from (f), cut an annotated tag — `v0.0.1` Week 1, `v0.0.2`
+Week 2, … `v0.0.9` Week 9, `v0.1.0` Week 10 — with message
+`Week N: <what's done>` summarizing the week in a few words. Push it with
+`git push --tags`, then log the tag and commit it points to in
+`JOURNAL.md`. Never tag a week with red CI — if the week's buffer ran out
+and the done condition slipped, skip the tag and carry it to the next
+week's entry instead of tagging something broken.
 
 If an item doesn't finish in the hour, write what's left in `JOURNAL.md` and
 move it to that week's Friday buffer.

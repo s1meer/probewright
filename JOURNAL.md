@@ -222,3 +222,21 @@ merge commit, this journal/state/plan update.
 **Tests:** 109 passed, 100% coverage on `src/policy/**` and `src/parser/**`.
 
 **Next:** Week 2, Day 2.
+
+### Later still: `v0.0.1` tag for Week 1
+
+Week 1's "Done when" (`pnpm test` green, a test proves an off-scope
+navigate is refused) was met today along with its Friday buffer — see the
+first section above. Checked CI's exact steps locally at `bedabff`
+(`typecheck`, `lint`, `format:check`, `test:coverage`, all green — `gh` is
+denied to every role in this repo per `AGENTS.md`'s guardrails, so this
+local reproduction of CI's steps is the available substitute for reading
+the Actions tab directly) before tagging.
+
+Cut annotated tag `v0.0.1` at `bedabff`, message "Week 1: policy gate,
+config, guardrails", pushed with `git push --tags`.
+
+Also added the weekly-tagging procedure itself to `AGENTS.md`'s daily
+loop (step g): tag on each week's last build day once its done condition
+is met and CI is green, `v0.0.1`…`v0.1.0` across Weeks 1–10, never over
+red CI.
