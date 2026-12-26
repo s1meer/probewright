@@ -69,11 +69,17 @@ invoking them again with their own session flag. In outline:
 
 - **Start a helper (and send its first task in the same call):**
   `hc run --bg --name <name> --cwd <folder> <program> --session <id> "<task>"`
-  — OpenCode (`opencode run --session <id> "<task>"`) in
+  — OpenCode (`opencode run --auto --session <id> "<task>"`) in
   `../probewright-build`, Gemini (`gemini --sandbox --prompt "<task>"`, with
   `SEATBELT_PROFILE=restrictive-open` set) in `../probewright-review`. Pick
   the session id once per day (e.g. the date-slug) and reuse it for every
-  call to that helper that day.
+  call to that helper that day. `--auto` is required for OpenCode here: a
+  permission that's neither allowed nor denied falls to `ask`, and
+  OpenCode's own docs say `ask_user` degrades to `deny` with no terminal
+  attached to answer it. A headless smoke test (`./scripts/whoami.sh`,
+  outside the allow list) only succeeded with `--auto` set. The actual
+  boundary is still `opencode.json`'s allow/deny list; `--auto` just lets
+  the "ask" middle tier resolve to allow instead of silently failing.
 - **Wait for it and read its report:** `hc wait <name>` (or
   `hc wait --children all` / `--children any` across several), then
   `hc read <name> --lines N` for the full output. The Orchestrator copies
@@ -134,3 +140,6 @@ its code silently — the fix has to come from OpenCode.
 f. When green: merge to `main`, update `PLAN.md` status, add today's
 `JOURNAL.md` entry, rewrite `STATE.md`, run `scripts/whoami.sh`, then
 `git push`. Stop the helpers (`hc kill`/`hc rm`).
+
+If an item doesn't finish in the hour, write what's left in `JOURNAL.md` and
+move it to that week's Friday buffer.
