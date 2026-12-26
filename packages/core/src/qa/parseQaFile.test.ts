@@ -1,0 +1,225 @@
+import { describe, it, expect } from 'vitest';
+import { parseQaFile } from './parseQaFile.js';
+
+const threeTestsFile = [
+  '---',
+  'baseUrl: https://app.example.com',
+  'authorizedBy: s1meer',
+  '---',
+  'Preamble text before any heading is ignored.',
+  '',
+  '## Login works',
+  '',
+  'Navigate to /login, fill the form, submit, see the dashboard.',
+  '',
+  '## Quote shows fee',
+  '',
+  'Navigate to /quote, enter an amount, see the fee line.',
+  '',
+  '## Policy page loads',
+  '',
+  'Navigate to /policy, see the policy text.',
+  '',
+].join('\n');
+
+describe('parseQaFile', () => {
+  it('parses front matter and three top-level headings in order', () => {
+    expect(parseQaFile(threeTestsFile)).toEqual({
+      frontMatter: {
+        baseUrl: 'https://app.example.com',
+        authorizedBy: 's1meer',
+      },
+      tests: [
+        {
+          title: 'Login works',
+          body: 'Navigate to /login, fill the form, submit, see the dashboard.',
+        },
+        {
+          title: 'Quote shows fee',
+          body: 'Navigate to /quote, enter an amount, see the fee line.',
+        },
+        {
+          title: 'Policy page loads',
+          body: 'Navigate to /policy, see the policy text.',
+        },
+      ],
+    });
+  });
+
+  it('round-trips front matter strings and nested values', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      'nested:',
+      '  enabled: true',
+      '  count: 3',
+      '  tags: [a, b]',
+      '---',
+      '## Login works',
+      '',
+      'Body.',
+      '',
+    ].join('\n');
+
+    expect(parseQaFile(input)).toEqual({
+      frontMatter: {
+        baseUrl: 'https://app.example.com',
+        nested: {
+          enabled: true,
+          count: 3,
+          tags: ['a', 'b'],
+        },
+      },
+      tests: [{ title: 'Login works', body: 'Body.' }],
+    });
+  });
+
+  it('keeps subheadings and lookalike lines inside the enclosing body', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '## Login works',
+      '',
+      'Intro line.',
+      '',
+      '### Nested detail',
+      '',
+      'Detail line.',
+      '##NotAHeading',
+      '  ## Indented heading',
+      '# Single hash text',
+      '',
+      '## Next test',
+      '',
+      'Second body.',
+      '',
+    ].join('\n');
+
+    expect(parseQaFile(input).tests).toEqual([
+      {
+        title: 'Login works',
+        body: [
+          'Intro line.',
+          '',
+          '### Nested detail',
+          '',
+          'Detail line.',
+          '##NotAHeading',
+          '  ## Indented heading',
+          '# Single hash text',
+        ].join('\n'),
+      },
+      { title: 'Next test', body: 'Second body.' },
+    ]);
+  });
+
+  it('handles CRLF line endings the same as LF', () => {
+    expect(parseQaFile(threeTestsFile.replace(/\n/g, '\r\n'))).toEqual(
+      parseQaFile(threeTestsFile),
+    );
+  });
+
+  it('trims heading titles and allows an empty final body', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '##   Spaced title  ',
+      '',
+    ].join('\n');
+
+    expect(parseQaFile(input).tests).toEqual([
+      { title: 'Spaced title', body: '' },
+    ]);
+  });
+
+  it('preserves duplicate titles in file order', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '## Same',
+      '',
+      'First.',
+      '',
+      '## Same',
+      '',
+      'Second.',
+      '',
+    ].join('\n');
+
+    expect(parseQaFile(input).tests).toEqual([
+      { title: 'Same', body: 'First.' },
+      { title: 'Same', body: 'Second.' },
+    ]);
+  });
+
+  it('treats a closing delimiter line inside a body as ordinary text', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '## Only',
+      '',
+      'before',
+      '---',
+      'after',
+      '',
+    ].join('\n');
+
+    expect(parseQaFile(input).tests).toEqual([
+      { title: 'Only', body: 'before\n---\nafter' },
+    ]);
+  });
+});
+
+const invalidFiles: Array<{ label: string; input: string }> = [
+  {
+    label: 'missing front matter when file does not start with ---',
+    input: '## Login works\n\nBody.\n',
+  },
+  {
+    label: 'malformed opening delimiter (----) is rejected',
+    input: '----\nbaseUrl: https://app.example.com\n----\n## T\n\nB\n',
+  },
+  {
+    label: 'unterminated front matter with no closing --- is rejected',
+    input: '---\nbaseUrl: https://app.example.com\n## T\n\nB\n',
+  },
+  {
+    label: 'malformed YAML in front matter is rejected',
+    input: '---\nbaseUrl: [unclosed\n---\n## T\n\nB\n',
+  },
+  {
+    label: 'front matter that parses to a YAML list is rejected',
+    input: '---\n- one\n- two\n---\n## T\n\nB\n',
+  },
+  {
+    label: 'front matter that parses to a scalar is rejected',
+    input: '---\njust-a-string\n---\n## T\n\nB\n',
+  },
+  {
+    label: 'front matter that parses to null is rejected',
+    input: '---\nnull\n---\n## T\n\nB\n',
+  },
+  {
+    label: 'empty front matter block is rejected',
+    input: '---\n---\n## T\n\nB\n',
+  },
+  {
+    label: 'zero top-level ## headings is rejected',
+    input:
+      '---\nbaseUrl: https://app.example.com\n---\nJust prose with no headings.\n',
+  },
+  {
+    label: 'only ### subheadings leaves zero top-level headings and throws',
+    input: '---\nbaseUrl: https://app.example.com\n---\n### Detail\n\nBody.\n',
+  },
+];
+
+describe.each(invalidFiles)('parseQaFile invalid', ({ label, input }) => {
+  it(label, () => {
+    expect(() => parseQaFile(input)).toThrow();
+  });
+});
