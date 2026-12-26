@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Installed via: git config core.hooksPath .githooks   (this repo only, not --global)
+set -euo pipefail
+
+remote_name="$1"
+remote_url="$2"
+
+if [[ "$remote_url" != *"s1meer/probewright"* ]]; then
+  echo "pre-push: refused — remote '$remote_name' ($remote_url) is not s1meer/probewright" >&2
+  exit 1
+fi
+
+git_dir="$(cd "$(git rev-parse --git-dir)" && pwd)"
+common_dir="$(cd "$(git rev-parse --git-common-dir)" && pwd)"
+is_main_worktree=false
+if [[ "$git_dir" == "$common_dir" ]]; then
+  is_main_worktree=true
+fi
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  if [[ "$remote_ref" == "refs/heads/main" && "$is_main_worktree" != "true" ]]; then
+    echo "pre-push: refused — push to main is only allowed from the main worktree (this is $(pwd))" >&2
+    exit 1
+  fi
+done
+
+exit 0

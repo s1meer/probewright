@@ -1,0 +1,21 @@
+{
+  "$schema": "https://raw.githubusercontent.com/google-gemini/gemini-cli/main/schemas/settings.schema.json",
+  "general": {
+    "defaultApprovalMode": "plan"
+  },
+  "tools": {
+    "core": [
+      "read_file",
+      "read_many_files",
+      "list_directory",
+      "glob",
+      "grep_search",
+      "run_shell_command(pnpm test)",
+      "run_shell_command(pnpm -r typecheck)",
+      "run_shell_command(pnpm -r lint)",
+      "run_shell_command(git log)",
+      "run_shell_command(git diff)",
+      "run_shell_command(git show)"
+    ]
+  }
+}
