@@ -74,6 +74,37 @@ const cases: Array<{
     expectOk: false,
     expectReasonContains: 'scan request is missing',
   },
+  // Targets validation (fail closed, never throw)
+  {
+    request: { mode: 'off', allowActive: false },
+    label: 'targets missing is refused',
+    expectOk: false,
+    expectReasonContains: 'scan targets must be a non-empty list of URLs',
+  },
+  {
+    request: { mode: 'off', allowActive: false, targets: null },
+    label: 'targets null is refused',
+    expectOk: false,
+    expectReasonContains: 'scan targets must be a non-empty list of URLs',
+  },
+  {
+    request: { mode: 'off', allowActive: false, targets: 'https://example.com' },
+    label: 'targets string not array is refused',
+    expectOk: false,
+    expectReasonContains: 'scan targets must be a non-empty list of URLs',
+  },
+  {
+    request: { mode: 'off', allowActive: false, targets: [] },
+    label: 'targets empty array is refused',
+    expectOk: false,
+    expectReasonContains: 'scan targets must be a non-empty list of URLs',
+  },
+  {
+    request: { mode: 'off', allowActive: false, targets: [123] },
+    label: 'targets containing non-string is refused',
+    expectOk: false,
+    expectReasonContains: 'scan targets must be a non-empty list of URLs',
+  },
 ];
 
 describe.each(cases)('checkScan', ({ request, label, expectOk, expectReasonContains }) => {

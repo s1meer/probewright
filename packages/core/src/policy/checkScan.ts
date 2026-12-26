@@ -21,6 +21,19 @@ export function checkScan(
     return { ok: false, reason: 'scan request is missing' };
   }
 
+  // Fail closed: targets must be a non-empty array of strings. Never throw.
+  const targets = request.targets;
+  if (
+    !Array.isArray(targets) ||
+    targets.length === 0 ||
+    targets.some((t) => typeof t !== 'string')
+  ) {
+    return {
+      ok: false,
+      reason: 'scan targets must be a non-empty list of URLs',
+    };
+  }
+
   // Fail closed: mode must be a known, strictly-cased value.
   if (!VALID_MODES.has(request.mode)) {
     return { ok: false, reason: 'invalid scan mode' };
@@ -32,7 +45,7 @@ export function checkScan(
     return { ok: false, reason: 'active scans require allowActive=true' };
   }
 
-  for (const target of request.targets) {
+  for (const target of targets) {
     if (!hostAllowed(target, allowedHosts)) {
       return { ok: false, reason: `target host outside allowed scope: ${target}` };
     }
