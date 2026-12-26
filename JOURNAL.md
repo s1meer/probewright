@@ -255,3 +255,60 @@ own keys, unlike an object literal.
 merge commit.
 
 **Tests:** 111 passed, 100% coverage unchanged.
+
+### Later still: Week 2, Day 2 — the `.qa.md` parser, part 1
+
+Risky day: Reviewer researched before the build, Implementer built on
+`day/2026-12-26-qa-parser`, Reviewer was meant to review the diff after —
+that last step didn't happen (see below).
+
+**Built:** `packages/core/src/qa/parseQaFile.ts` — `parseQaFile(input:
+string): QaFile`. Front matter: requires an exact `---` opening line, an
+exact `---` closing line (both column-0, no fuzzy matching), parsed with
+`js-yaml`'s `load(..., { schema: JSON_SCHEMA })` to keep typing
+deterministic (no implicit dates/anchors), validated as a plain object
+(`Object.getPrototypeOf(x) === Object.prototype`) — rejects arrays,
+scalars, `null`, and empty blocks. Headings: exact column-0 `## ` prefix
+only — `### `, `##Foo`, indented ` ##`, and bare `##` all stay inside
+the enclosing body; preamble before the first heading is ignored, not an
+error; zero headings throws. CRLF normalized to LF before scanning. Added
+`js-yaml`/`@types/js-yaml` as real dependencies of `@probewright/core`
+(not transitive — `js-yaml` ships no types, confirmed by reading its
+`package.json` directly, matching what the Reviewer's research had
+flagged). `parseQaFile`/`QaFile`/`QaTest` re-exported from
+`packages/core/src/index.ts`; `'src/qa/**'` added to the 100% coverage
+thresholds.
+
+**What went sideways — OpenCode's free-usage cap:** the Implementer
+finished the entire build and its own full verification (`pnpm test`,
+typecheck, lint, format:check, test:coverage — all green, 129 tests, 100%
+coverage) and wrote `handoff/2026-12-26-done-4.md`, then hit "Free usage
+limit reached" on the very next step, before `git add && git commit`. A
+second attempt, asked to do nothing but stage and commit the
+already-finished work, hit the same wall immediately. The Orchestrator
+independently re-verified everything from scratch (re-ran every check,
+read `parseQaFile.ts` and its test file in full, adversarially probed it
+with `tsx` — confirmed `__proto__`/`constructor` keys in front matter pass
+through as ordinary data without polluting the global `Object.prototype`,
+though a future `Object.assign`-based config merge could still be tricked
+into inheriting attacker-controlled properties on its _own_ merge target;
+logged as an open item, not a blocker, since front matter validation is
+explicitly out of this part's scope) before staging and committing the
+Implementer's unmodified output with the exact message it had been given.
+
+Then the Reviewer, asked to do the post-build review this risky day
+requires, hit the identical "Free usage limit reached" error — confirming
+this is an account-wide cap, not one bad call. Asked the user how to
+proceed rather than guessing; chose to have the Orchestrator review solo
+and merge now, accepting that today's Day 2 item has no second-model
+sign-off. Recorded as an open item in `STATE.md` to revisit if the quota
+is still out tomorrow.
+
+**Commits:** `4bf28fb` (Orchestrator, committing the Implementer's
+verified output on `day/2026-12-26-qa-parser`), merge commit, this
+journal/state/plan update.
+
+**Tests:** 129 passed, 8 files, 100% coverage overall including the new
+`src/qa/**`.
+
+**Next:** Week 2, Day 3.
