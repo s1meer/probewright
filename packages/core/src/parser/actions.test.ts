@@ -104,6 +104,36 @@ const invalidCases: Array<{ input: unknown; label: string }> = [
     label: 'assert check with extra key is rejected',
   },
   {
+    input: JSON.parse(
+      '{"kind":"assert","check":{"kind":"rule","rule":"x","args":{"__proto__":"y","path":"/api"}}}',
+    ),
+    label: 'rule args containing a __proto__ key is rejected',
+  },
+  {
+    input: JSON.parse(
+      '{"kind":"assert","check":{"kind":"rule","rule":"x","args":{"constructor":"y","path":"/api"}}}',
+    ),
+    label: 'rule args containing a constructor key is rejected',
+  },
+  {
+    input: JSON.parse(
+      '{"kind":"assert","check":{"kind":"rule","rule":"x","args":{"prototype":"y","path":"/api"}}}',
+    ),
+    label: 'rule args containing a prototype key is rejected',
+  },
+  {
+    input: { kind: 'NAVIGATE', url: 'https://example.com' },
+    label: 'top-level action with wrong-cased kind is rejected',
+  },
+  {
+    input: null,
+    label: 'null input is rejected',
+  },
+  {
+    input: 42,
+    label: 'numeric input is rejected',
+  },
+  {
     input: 'not an action',
     label: 'non-object input is rejected',
   },
