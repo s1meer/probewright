@@ -7,10 +7,7 @@
       "Bash(git *)",
       "Bash(node *)",
       "Bash(npx playwright *)",
-      "Bash(hc *)",
-      "Bash(cd ../probewright-build && opencode run *)",
-      "Bash(cd ../probewright-review && gemini --prompt *)",
-      "Bash(cd ../probewright-review && gemini -p *)"
+      "Bash(hc *)"
     ],
     "deny": [
       "Bash(gh)",
