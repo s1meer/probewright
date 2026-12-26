@@ -1,10 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { checkScan } from './checkScan.js';
+import { type ScanRequest } from './checkScan.js';
 
 const allowedHosts = ['example.com', 'api.example.com'];
 
 const cases: Array<{
-  request: { mode: 'off' | 'passive' | 'active'; allowActive: boolean; targets: string[] };
+  request: unknown;
   label: string;
   expectOk: boolean;
   expectReasonContains?: string;
@@ -48,11 +49,36 @@ const cases: Array<{
     expectOk: false,
     expectReasonContains: 'outside allowed scope',
   },
+  // Fail-closed cases
+  {
+    request: { mode: undefined, allowActive: true, targets: ['https://example.com'] },
+    label: 'mode missing with allowActive true is refused',
+    expectOk: false,
+    expectReasonContains: 'invalid scan mode',
+  },
+  {
+    request: { mode: 'ACTIVE', allowActive: true, targets: ['https://example.com'] },
+    label: 'mode wrong case ACTIVE is refused',
+    expectOk: false,
+    expectReasonContains: 'invalid scan mode',
+  },
+  {
+    request: { mode: 'active', allowActive: 'true', targets: ['https://example.com'] },
+    label: 'allowActive string true with active mode is refused',
+    expectOk: false,
+    expectReasonContains: 'require allowActive=true',
+  },
+  {
+    request: undefined,
+    label: 'scan object missing is refused',
+    expectOk: false,
+    expectReasonContains: 'scan request is missing',
+  },
 ];
 
 describe.each(cases)('checkScan', ({ request, label, expectOk, expectReasonContains }) => {
   it(label, () => {
-    const result = checkScan(request, allowedHosts);
+    const result = checkScan(request as ScanRequest, allowedHosts);
     if (expectOk) {
       expect(result).toEqual({ ok: true });
     } else {
