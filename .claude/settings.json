@@ -6,7 +6,11 @@
       "Bash(pnpm *)",
       "Bash(git *)",
       "Bash(node *)",
-      "Bash(npx playwright *)"
+      "Bash(npx playwright *)",
+      "Bash(hc *)",
+      "Bash(cd ../probewright-build && opencode run *)",
+      "Bash(cd ../probewright-review && gemini --prompt *)",
+      "Bash(cd ../probewright-review && gemini -p *)"
     ],
     "deny": [
       "Bash(gh)",
@@ -14,6 +18,17 @@
       "Bash(git push --force*)",
       "Bash(git push -f*)",
       "Bash(git push --force-with-lease*)",
+      "Bash(git push * --force*)",
+      "Bash(git push * -f*)",
+      "Bash(git push * +*)",
+      "Bash(git push *--no-verify*)",
+      "Bash(git remote set-url *)",
+      "Bash(git remote add *)",
+      "Bash(git config *)",
+      "Bash(git -c *)",
+      "Bash(node -e *)",
+      "Bash(node --eval *)",
+      "Bash(pnpm dlx *)",
       "Bash(rm -rf)",
       "Bash(rm -rf *)",
       "Bash(curl * | sh)",
@@ -27,7 +42,12 @@
       "Edit(~/.ssh/**)",
       "Edit(~/.ssh/*)",
       "Edit(~/.gitconfig)",
-      "Edit(~/.gitconfig*)"
+      "Edit(~/.gitconfig*)",
+      "Edit(.githooks/**)",
+      "Edit(scripts/whoami.sh)",
+      "Edit(opencode.json)",
+      "Edit(.claude/**)",
+      "Edit(.gemini/**)"
     ],
     "additionalDirectories": [
       "/Users/sameerray/code/personal/probewright-build",

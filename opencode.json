@@ -12,6 +12,20 @@
     { "action": "shell", "resource": "npx playwright *", "effect": "allow" },
 
     { "action": "shell", "resource": "gh *", "effect": "deny" },
-    { "action": "shell", "resource": "git push *", "effect": "deny" }
+    { "action": "shell", "resource": "gh", "effect": "deny" },
+    { "action": "shell", "resource": "git push *", "effect": "deny" },
+    { "action": "shell", "resource": "git push", "effect": "deny" },
+    { "action": "shell", "resource": "git -c *", "effect": "deny" },
+    { "action": "shell", "resource": "git remote *", "effect": "deny" },
+    { "action": "shell", "resource": "git config *", "effect": "deny" },
+    { "action": "shell", "resource": "node -e *", "effect": "deny" },
+    { "action": "shell", "resource": "node --eval *", "effect": "deny" },
+    { "action": "shell", "resource": "pnpm dlx *", "effect": "deny" },
+
+    { "action": "edit", "resource": ".githooks/**", "effect": "deny" },
+    { "action": "edit", "resource": "scripts/whoami.sh", "effect": "deny" },
+    { "action": "edit", "resource": "opencode.json", "effect": "deny" },
+    { "action": "edit", "resource": ".claude/**", "effect": "deny" },
+    { "action": "edit", "resource": ".gemini/**", "effect": "deny" }
   ]
 }

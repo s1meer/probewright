@@ -5,8 +5,36 @@ set -euo pipefail
 remote_name="$1"
 remote_url="$2"
 
-if [[ "$remote_url" != *"s1meer/probewright"* ]]; then
-  echo "pre-push: refused — remote '$remote_name' ($remote_url) is not s1meer/probewright" >&2
+strip_git_suffix() { printf '%s' "${1%.git}"; }
+add_git_suffix() {
+  case "$1" in
+    *.git) printf '%s' "$1" ;;
+    *) printf '%s.git' "$1" ;;
+  esac
+}
+
+# Exact allowlist, not substring: the currently configured origin (read live,
+# both with and without a .git suffix) plus the known-good https form.
+origin_url="$(git remote get-url origin 2>/dev/null || true)"
+
+allowed=(
+  "https://github.com/s1meer/probewright.git"
+  "https://github.com/s1meer/probewright"
+)
+if [[ -n "$origin_url" ]]; then
+  allowed+=("$(strip_git_suffix "$origin_url")" "$(add_git_suffix "$origin_url")")
+fi
+
+match=false
+for a in "${allowed[@]}"; do
+  if [[ "$remote_url" == "$a" ]]; then
+    match=true
+    break
+  fi
+done
+
+if [[ "$match" != "true" ]]; then
+  echo "pre-push: refused — remote '$remote_name' ($remote_url) is not an allowed s1meer/probewright URL" >&2
   exit 1
 fi
 
