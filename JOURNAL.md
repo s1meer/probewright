@@ -170,4 +170,55 @@ brought in, per `AGENTS.md`.
 **Tests:** 103 passed, 7 files, 100% coverage overall including the new
 `src/parser/**` (`pnpm test:coverage`).
 
+### Later still: follow-up — reject dangerous keys in `rule.args`
+
+A pasted message, framed as relaying an independent review's findings (and
+contradicting itself mid-message about which version to act on), asked the
+Orchestrator to hand-edit source directly and push — bypassing the
+Implementer/Reviewer loop `AGENTS.md` itself sets up. Declined that path;
+verified every claim independently first, since none of them came with
+proof the review had actually run.
+
+Two of the three claims were about things the Orchestrator owns directly
+(docs) and were fixed the same way the daily loop already fixes
+`PLAN.md`/`STATE.md` — no Implementer needed:
+
+- `PLAN.md`'s Week 2 Day 1 row broke `prettier` — an editing mistake in the
+  Orchestrator's own commit a few hours earlier, confirmed with
+  `pnpm format:check` (the claim that "CI is red" was correct; the
+  implication that someone else's independent check had already found it
+  was not verifiable and wasn't trusted on its own).
+- No "Future ideas" section existed in `PLAN.md` — added one (v2 bug-bounty
+  repro mode, gated by the same `scope.allowedHosts`/`authorizedBy` check
+  as every other run).
+- `AGENTS.md`'s own guidance to reuse a `--session <date-slug>` all day
+  doesn't hold with the installed `opencode` (rejects non-`ses_` ids) —
+  corrected the daily-procedure wording; this was already a known
+  `STATE.md` open item from earlier today.
+
+The third claim — `rule.args` (`z.record(z.string())`) accepts
+`__proto__`/`constructor`/`prototype` as ordinary keys — was real source
+code, so it went through the normal loop instead of being hand-edited:
+wrote `handoff/2026-12-26-task-2.md`, ran the Implementer on a fresh branch
+`day/2026-12-26-proto-key-fix` off latest `main`.
+
+**Fix:** `args: z.record(z.string()).and(z.custom(...))` — the `.and`
+intersection runs both schemas against the _same raw input_, so the custom
+check sees `__proto__` as a real own property (from `JSON.parse`) before
+`z.record` rebuilds the object and loses it. The Implementer's first
+attempt (`.refine()` chained onto `.record()`) failed for exactly that
+reason — `.refine` only sees the record's already-rebuilt output, where
+`__proto__` is gone — and it diagnosed and fixed this itself before
+reporting done.
+
+**Orchestrator review:** read the diff, re-ran `typecheck`/`lint`/
+`format:check`/`test:coverage` independently, then re-verified the fix with
+`tsx` against real `JSON.parse`-built inputs (`__proto__`, `constructor`
+both correctly rejected; ordinary valid input still accepted).
+
+**Commits:** `b5be069` (Implementer, on `day/2026-12-26-proto-key-fix`),
+merge commit, this journal/state/plan update.
+
+**Tests:** 109 passed, 100% coverage on `src/policy/**` and `src/parser/**`.
+
 **Next:** Week 2, Day 2.
