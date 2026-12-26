@@ -109,6 +109,18 @@ const cases: Array<{
     expected: false,
     label: 'rejects punycode host not on list',
   },
+  {
+    input: 'not a url',
+    allowedHosts: ['example.com'],
+    expected: false,
+    label: 'rejects malformed input without throwing',
+  },
+  {
+    input: 'https://',
+    allowedHosts: ['example.com'],
+    expected: false,
+    label: 'rejects malformed URL without throwing',
+  },
 ];
 
 describe.each(cases)(
