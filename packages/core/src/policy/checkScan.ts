@@ -2,19 +2,17 @@ import { hostAllowed } from './hostAllowed.js';
 
 export type ScanRequest = {
   mode: 'off' | 'passive' | 'active';
-  allowActive: boolean;
   targets: string[];
 };
 
-export type ScanResult =
-  | { ok: true }
-  | { ok: false; reason: string };
+export type ScanResult = { ok: true } | { ok: false; reason: string };
 
 const VALID_MODES = new Set(['off', 'passive', 'active']);
 
 export function checkScan(
   request: ScanRequest,
   allowedHosts: string[],
+  cliFlags?: { iAmAuthorized: boolean },
 ): ScanResult {
   // Fail closed: request must exist.
   if (!request) {
@@ -39,15 +37,24 @@ export function checkScan(
     return { ok: false, reason: 'invalid scan mode' };
   }
 
-  // Active scans require both mode === 'active' AND allowActive === true, strictly.
-  // Missing, undefined, null, or any other value for either field refuses.
-  if (request.mode === 'active' && request.allowActive !== true) {
-    return { ok: false, reason: 'active scans require allowActive=true' };
+  // Active scans require the per-run CLI flag --i-am-authorized, strictly true.
+  // Missing, non-object, or any non-true value for cliFlags.iAmAuthorized refuses.
+  if (request.mode === 'active') {
+    if (
+      !cliFlags ||
+      typeof cliFlags !== 'object' ||
+      cliFlags.iAmAuthorized !== true
+    ) {
+      return { ok: false, reason: 'active scans require --i-am-authorized' };
+    }
   }
 
   for (const target of targets) {
     if (!hostAllowed(target, allowedHosts)) {
-      return { ok: false, reason: `target host outside allowed scope: ${target}` };
+      return {
+        ok: false,
+        reason: `target host outside allowed scope: ${target}`,
+      };
     }
   }
 

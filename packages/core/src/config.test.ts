@@ -7,7 +7,7 @@ const base: QaConfig = {
     allowedHosts: ['example.com', 'api.example.com'],
     authorizedBy: 'Sameer Ray owns these hosts and authorizes testing',
   },
-  scan: { mode: 'off', allowActive: false },
+  scan: { mode: 'off' },
   budgets: { maxStepsPerRun: 40, maxActionsPerBatch: 8 },
   models: {
     planner: { provider: 'acme', model: 'planner-1' },
@@ -24,7 +24,6 @@ describe('parseQaConfig defaults', () => {
       budgets: undefined,
     } as unknown);
     expect(config.scan.mode).toBe('off');
-    expect(config.scan.allowActive).toBe(false);
     expect(config.budgets.maxStepsPerRun).toBe(40);
     expect(config.budgets.maxActionsPerBatch).toBe(8);
   });
@@ -32,11 +31,10 @@ describe('parseQaConfig defaults', () => {
   it('parses a full config without defaults', () => {
     const config = parseQaConfig({
       ...base,
-      scan: { mode: 'active', allowActive: true },
+      scan: { mode: 'active' },
       budgets: { maxStepsPerRun: 10, maxActionsPerBatch: 5 },
     });
     expect(config.scan.mode).toBe('active');
-    expect(config.scan.allowActive).toBe(true);
     expect(config.budgets.maxStepsPerRun).toBe(10);
     expect(config.budgets.maxActionsPerBatch).toBe(5);
     expect(config.baseUrl).toBe('https://app.example.com');
@@ -89,9 +87,15 @@ describe('parseQaConfig failures', () => {
   });
 
   it('fails when scan mode is invalid', () => {
-    const badScan = { mode: 'fast', allowActive: false };
+    const badScan = { mode: 'fast' };
     expect(() =>
       parseQaConfig({ ...base, scan: badScan } as unknown),
+    ).toThrow();
+  });
+
+  it('fails when scan contains the removed allowActive key', () => {
+    expect(() =>
+      parseQaConfig({ ...base, scan: { mode: 'off', allowActive: true } }),
     ).toThrow();
   });
 
