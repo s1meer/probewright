@@ -62,20 +62,30 @@ property of its sandboxing, not of the hook.
 ## Running the team
 
 The Orchestrator (Claude Code) runs inside herdr and starts both helpers
-through `hc`, reading `hc --skill` for the exact commands. In outline:
+through `hc`, reading `hc --skill` for the exact commands. Both `opencode
+run` and `gemini --prompt` exit after a single reply — they are not
+processes you keep open and `hc send` into; continuing a conversation means
+invoking them again with their own session flag. In outline:
 
-- **Start a helper:**
-  `hc run --bg --name <name> --cwd <folder> <program> "<first task>"` —
-  OpenCode in `../probewright-build`, Gemini in `../probewright-review`.
-  Wait for readiness with `hc wait <name>` before sending anything else.
-- **Send it a task / follow-up:** `hc send <name> "<message>"`, or
-  `hc send --wait <name> "<message>"` to block until it replies.
-- **Read its report:** `hc wait <name>` (or `hc wait --children all` /
-  `--children any` across several), then `hc read <name> --lines N` for the
-  full output. The Orchestrator copies what's printed into the right file
-  under `handoff/` or `review/` itself — these agents don't write those
-  files directly.
-- **Stop it:** `hc kill <name>; hc rm <name>` once its output is captured.
+- **Start a helper (and send its first task in the same call):**
+  `hc run --bg --name <name> --cwd <folder> <program> --session <id> "<task>"`
+  — OpenCode (`opencode run --session <id> "<task>"`) in
+  `../probewright-build`, Gemini (`gemini --sandbox --prompt "<task>"`, with
+  `SEATBELT_PROFILE=restrictive-open` set) in `../probewright-review`. Pick
+  the session id once per day (e.g. the date-slug) and reuse it for every
+  call to that helper that day.
+- **Wait for it and read its report:** `hc wait <name>` (or
+  `hc wait --children all` / `--children any` across several), then
+  `hc read <name> --lines N` for the full output. The Orchestrator copies
+  what's printed into the right file under `handoff/` or `review/` itself —
+  these agents don't write those files directly.
+- **Send a follow-up (e.g. "fix this"):** not `hc send` — start a _new_
+  `hc run --bg --name <name> --cwd <folder> <program> --session <id>
+"<fix>"` with the same session id, so the helper picks the conversation
+  back up. Remove the old, now-exited terminal first (`hc rm <name>`) so the
+  name is free to reuse.
+- **Stop it:** `hc kill <name>; hc rm <name>` once its output is captured —
+  usually a no-op by then, since both tools exit on their own.
 
 Every commit message the team makes ends with the line:
 
@@ -98,7 +108,8 @@ Orchestrator (main, via hc)        Analyst (Gemini, risky days only)    Implemen
   [risky day] hc run gemini review ───────────────────────────────────►
               hc wait / hc read ◄── prints review ─────────────────────
   save review/<date>-gemini.md
-  if anything fails: hc send opencode the exact fix, repeat review
+  if anything fails: hc run opencode again, same --session, with the exact
+  fix, repeat review
   if green: merge day/* → main, update PLAN.md/STATE.md/JOURNAL.md,
   run scripts/whoami.sh, git push, hc kill/rm both helpers
 ```
