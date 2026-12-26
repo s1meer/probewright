@@ -94,6 +94,13 @@ const cases: Array<{
     label: 'in-scope batch of 8 navigates is accepted',
     expectOk: true,
   },
+  {
+    actions: [undefined as unknown as Action],
+    label: 'missing action at an index is rejected',
+    expectOk: false,
+    expectIndex: 0,
+    expectReasonContains: 'missing action at index',
+  },
 ];
 
 describe.each(cases)(
