@@ -25,7 +25,6 @@
     { "action": "edit", "resource": ".githooks/**", "effect": "deny" },
     { "action": "edit", "resource": "scripts/whoami.sh", "effect": "deny" },
     { "action": "edit", "resource": "opencode.json", "effect": "deny" },
-    { "action": "edit", "resource": ".claude/**", "effect": "deny" },
-    { "action": "edit", "resource": ".gemini/**", "effect": "deny" }
+    { "action": "edit", "resource": ".claude/**", "effect": "deny" }
   ]
 }

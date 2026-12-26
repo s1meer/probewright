@@ -43,8 +43,7 @@
       "Edit(.githooks/**)",
       "Edit(scripts/whoami.sh)",
       "Edit(opencode.json)",
-      "Edit(.claude/**)",
-      "Edit(.gemini/**)"
+      "Edit(.claude/**)"
     ],
     "additionalDirectories": [
       "/Users/sameerray/code/personal/probewright-build",

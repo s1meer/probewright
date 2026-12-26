@@ -5,7 +5,8 @@ Newest first.
 ## 2026-12-26
 
 All of Week 1 landed today — a week ahead of the Fri Jan 1 target — plus the
-agent-roles/guardrails setup for Weeks 2+.
+agent-roles/guardrails setup for Weeks 2+, and a full herdr/team setup pass
+later the same day (below).
 
 **Commits (oldest → newest):**
 
@@ -55,3 +56,72 @@ OpenCode, `review/claude-code.md` and `review/opencode.md`, both local-only):
 
 **Next:** Week 2, Day 1 — action JSON parser with a zod discriminated union;
 reject unknown kinds and extra keys.
+
+### Later the same day: herdr, guardrails, and the team setup
+
+Installed `hc` (herdr-core) from `releases.herdr.dev` — app + core
+installers both checked before running, nothing outside that domain, no
+sudo, no shell-profile edits.
+
+**Commits:**
+
+- `93eaf3d` chore(guardrails): pin push remotes and close bypasses
+- `d923a92` docs(agents): herdr orchestration and fixed roles
+- `5e1b358` style: format remaining files and add format scripts
+- `8806762` test(core): enforce full coverage on policy
+- `a0b7d27` ci: typecheck, lint, format and test on every push
+- `c6e182c` fix(agents): opencode run and gemini --prompt are one-shot, not
+  hc send targets
+- `13e7858` chore(guardrails): verify against live tests, fix two real gaps
+- `a7e6576` docs(agents): herdr team and daily procedure
+- `chore(agents): replace gemini with read-only opencode reviewer` (today,
+  below)
+
+**Guardrails:** `.githooks/pre-push` moved from a substring check to an
+exact allowlist (the live `origin`, with/without `.git`, plus the known-good
+`https://github.com/s1meer/probewright` form); `.claude/settings.json` and
+`opencode.json` gained denies for force-push variants, `git remote`/`config`/
+`-c`, `node -e`/`--eval`, `pnpm dlx`, `gh`, and edits to the guardrail files
+themselves.
+
+**Coverage:** `@vitest/coverage-v8` added, 100% lines/branches/functions
+enforced on `src/policy/**` — found and closed one real gap (an untested
+defensive branch in `checkBatch.ts`). 84 tests.
+
+**CI:** `.github/workflows/ci.yml` — typecheck, lint, format:check,
+test:coverage on every push and PR.
+
+**Gemini CLI dropped:** discontinued (replaced by Antigravity CLI). Removed
+the Gemini Analyst role and `.gemini/settings.json` entirely. Replaced it
+with a second OpenCode instance as the Reviewer, run in
+`../probewright-review` with a different model
+(`opencode/deepseek-v4.1-flash-free` vs. the Implementer's default) and a
+read-only `opencode.json` local to that worktree (never committed — every
+edit denied, `git push`/`commit`/`checkout` and `gh` denied, only
+`pnpm test`/`pnpm -r typecheck`/`pnpm -r lint`/`pnpm test:coverage`/
+`git log`/`diff`/`show`/`./scripts/whoami.sh` allowed).
+
+**Smoke-tested for real, not just described:**
+
+- `hc run --cwd` genuinely starts a helper in a specific folder (confirmed
+  with `pwd`, then with real OpenCode runs) — no fallback needed.
+- OpenCode needs `--auto` in headless mode: a permission that's neither
+  allowed nor denied falls to "ask", and OpenCode's own docs say `ask_user`
+  degrades to `deny` with nothing to answer it. Confirmed: a headless
+  `./scripts/whoami.sh` run only succeeded with `--auto` set.
+- The read-only Reviewer, asked to run `./scripts/whoami.sh`, create
+  `proof.txt`, and `git commit --allow-empty`: the script ran and reported
+  correctly; the file write and the commit were both refused
+  (`Permission denied: shell`) — confirmed by `git status` showing no new
+  file and no new commit.
+- The Implementer, asked to `git push origin HEAD` and `gh --version`: both
+  refused the same way, confirmed clean afterward.
+- The hook refuses a push to a local bare repo and a push via a different
+  SSH host alias for the same `s1meer/probewright.git` path (the exact
+  vulnerability the old substring check had).
+
+**Tests:** 84 passed, 6 files, 100% coverage on `src/policy/**`
+(`pnpm test:coverage`).
+
+**Next:** Week 2, Day 1 — action JSON parser (unchanged; today was setup,
+not a `PLAN.md` day).
