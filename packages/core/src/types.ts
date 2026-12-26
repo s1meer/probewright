@@ -46,19 +46,7 @@ export const EFFECTS: Record<ActionKind, EffectFn> = {
     }
     return { kind: 'navigate', host: url.host };
   },
-  click: (action) => {
-    const a = action as Extract<Action, { kind: 'click' }>;
-    const why = a.why.toLowerCase();
-    if (
-      why.includes('submit') ||
-      why.includes('pay') ||
-      why.includes('send') ||
-      why.includes('confirm')
-    ) {
-      return { kind: 'submit' };
-    }
-    return { kind: 'none' };
-  },
+  click: () => ({ kind: 'submit' }),
   fill: (action) => {
     const a = action as Extract<Action, { kind: 'fill' }>;
     return { kind: 'input', sensitive: a.secret === true };

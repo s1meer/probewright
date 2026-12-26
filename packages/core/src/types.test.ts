@@ -44,10 +44,14 @@ const cases: Array<{ action: Action; expected: Effect }> = [
   },
   {
     action: { kind: 'click', ref: 'btn-5', why: 'just look around' },
-    expected: { kind: 'none' },
+    expected: { kind: 'submit' },
   },
   {
     action: { kind: 'click', ref: 'btn-6', why: 'SUBMIT' },
+    expected: { kind: 'submit' },
+  },
+  {
+    action: { kind: 'click', ref: 'btn-7', why: 'open details' },
     expected: { kind: 'submit' },
   },
   {
