@@ -11,15 +11,15 @@ from the policy gate or its tests.
 **Done when:** `pnpm test` is green and a test proves an off-scope navigate
 is refused.
 
-| Day | Date | Item | Commit | Status |
-|---|---|---|---|---|
-| Sat | 2026-12-26 | Scaffold the pnpm + Turborepo monorepo, tsconfig base, ESLint, Prettier | `83575c1` | done |
-| Sun | 2026-12-27 | Add `packages/core` with Vitest | `3021440` | done |
-| Mon | 2026-12-28 | `types.ts`: Action, Assertion, Effect, EFFECTS | `683c832` | done |
-| Tue | 2026-12-29 | `config.ts` zod schema | `3221405` | done |
-| Wed | 2026-12-30 | `hostAllowed` (exact host, wildcard, look-alike) | `6201a67` | done |
-| Thu | 2026-12-31 | `checkBatch` and `checkScan` (off-scope navigate, active-scan gate) | `9f9e8ea` | done |
-| Fri | 2027-01-01 | Buffer — review-driven hardening: limits renamed, navigate never throws, checkScan fails closed, targets validated, every click a submit, `--i-am-authorized`, prettier | `734c350`, `ce552e5`, `7b04d4d`, `d8bf737`, `8ecfc1d`, `9759e7a`, `35ea9ee` | done |
+| Day | Date       | Item                                                                                                                                                                    | Commit                                                                      | Status |
+| --- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | ------ |
+| Sat | 2026-12-26 | Scaffold the pnpm + Turborepo monorepo, tsconfig base, ESLint, Prettier                                                                                                 | `83575c1`                                                                   | done   |
+| Sun | 2026-12-27 | Add `packages/core` with Vitest                                                                                                                                         | `3021440`                                                                   | done   |
+| Mon | 2026-12-28 | `types.ts`: Action, Assertion, Effect, EFFECTS                                                                                                                          | `683c832`                                                                   | done   |
+| Tue | 2026-12-29 | `config.ts` zod schema                                                                                                                                                  | `3221405`                                                                   | done   |
+| Wed | 2026-12-30 | `hostAllowed` (exact host, wildcard, look-alike)                                                                                                                        | `6201a67`                                                                   | done   |
+| Thu | 2026-12-31 | `checkBatch` and `checkScan` (off-scope navigate, active-scan gate)                                                                                                     | `9f9e8ea`                                                                   | done   |
+| Fri | 2027-01-01 | Buffer — review-driven hardening: limits renamed, navigate never throws, checkScan fails closed, targets validated, every click a submit, `--i-am-authorized`, prettier | `734c350`, `ce552e5`, `7b04d4d`, `d8bf737`, `8ecfc1d`, `9759e7a`, `35ea9ee` | done   |
 
 All of Week 1 — including its Friday buffer — landed on 2026-12-26, a week
 ahead of schedule.
@@ -29,135 +29,135 @@ ahead of schedule.
 **Done when:** the parser returns three tests from the example files and the
 demo app runs through login, quote, Review and history.
 
-| Day | Date | Item | Commit | Status |
-|---|---|---|---|---|
-| Sat | 2027-01-02 | | | |
-| Sun | 2027-01-03 | | | |
-| Mon | 2027-01-04 | | | |
-| Tue | 2027-01-05 | | | |
-| Wed | 2027-01-06 | | | |
-| Thu | 2027-01-07 | | | |
-| Fri | 2027-01-08 | | | |
+| Day | Date       | Item | Commit | Status |
+| --- | ---------- | ---- | ------ | ------ |
+| Sat | 2027-01-02 |      |        |        |
+| Sun | 2027-01-03 |      |        |        |
+| Mon | 2027-01-04 |      |        |        |
+| Tue | 2027-01-05 |      |        |        |
+| Wed | 2027-01-06 |      |        |        |
+| Thu | 2027-01-07 |      |        |        |
+| Fri | 2027-01-08 |      |        |        |
 
 ## Week 3, Jan 9 – Jan 15: the browser adapter
 
 **Done when:** a scripted action list logs in to the demo app, and an
 off-scope navigate shows as refused in `trace.json`.
 
-| Day | Date | Item | Commit | Status |
-|---|---|---|---|---|
-| Sat | 2027-01-09 | | | |
-| Sun | 2027-01-10 | | | |
-| Mon | 2027-01-11 | | | |
-| Tue | 2027-01-12 | | | |
-| Wed | 2027-01-13 | | | |
-| Thu | 2027-01-14 | | | |
-| Fri | 2027-01-15 | | | |
+| Day | Date       | Item | Commit | Status |
+| --- | ---------- | ---- | ------ | ------ |
+| Sat | 2027-01-09 |      |        |        |
+| Sun | 2027-01-10 |      |        |        |
+| Mon | 2027-01-11 |      |        |        |
+| Tue | 2027-01-12 |      |        |        |
+| Wed | 2027-01-13 |      |        |        |
+| Thu | 2027-01-14 |      |        |        |
+| Fri | 2027-01-15 |      |        |        |
 
 ## Week 4, Jan 16 – Jan 22: models
 
 **Done when:** `login.qa.md` passes against the demo app with one cloud model
 and with one Ollama model.
 
-| Day | Date | Item | Commit | Status |
-|---|---|---|---|---|
-| Sat | 2027-01-16 | | | |
-| Sun | 2027-01-17 | | | |
-| Mon | 2027-01-18 | | | |
-| Tue | 2027-01-19 | | | |
-| Wed | 2027-01-20 | | | |
-| Thu | 2027-01-21 | | | |
-| Fri | 2027-01-22 | | | |
+| Day | Date       | Item | Commit | Status |
+| --- | ---------- | ---- | ------ | ------ |
+| Sat | 2027-01-16 |      |        |        |
+| Sun | 2027-01-17 |      |        |        |
+| Mon | 2027-01-18 |      |        |        |
+| Tue | 2027-01-19 |      |        |        |
+| Wed | 2027-01-20 |      |        |        |
+| Thu | 2027-01-21 |      |        |        |
+| Fri | 2027-01-22 |      |        |        |
 
 ## Week 5, Jan 23 – Jan 29: CLI and fintech rules
 
 **Done when:** the fee test fails after you change the demo app's Review fee
 by 1, and passes when you change it back.
 
-| Day | Date | Item | Commit | Status |
-|---|---|---|---|---|
-| Sat | 2027-01-23 | | | |
-| Sun | 2027-01-24 | | | |
-| Mon | 2027-01-25 | | | |
-| Tue | 2027-01-26 | | | |
-| Wed | 2027-01-27 | | | |
-| Thu | 2027-01-28 | | | |
-| Fri | 2027-01-29 | | | |
+| Day | Date       | Item | Commit | Status |
+| --- | ---------- | ---- | ------ | ------ |
+| Sat | 2027-01-23 |      |        |        |
+| Sun | 2027-01-24 |      |        |        |
+| Mon | 2027-01-25 |      |        |        |
+| Tue | 2027-01-26 |      |        |        |
+| Wed | 2027-01-27 |      |        |        |
+| Thu | 2027-01-28 |      |        |        |
+| Fri | 2027-01-29 |      |        |        |
 
 ## Week 6, Jan 30 – Feb 5: reports
 
 **Done when:** a failed run writes `junit.xml` and an HTML report with steps,
 screenshots and video.
 
-| Day | Date | Item | Commit | Status |
-|---|---|---|---|---|
-| Sat | 2027-01-30 | | | |
-| Sun | 2027-01-31 | | | |
-| Mon | 2027-02-01 | | | |
-| Tue | 2027-02-02 | | | |
-| Wed | 2027-02-03 | | | |
-| Thu | 2027-02-04 | | | |
-| Fri | 2027-02-05 | | | |
+| Day | Date       | Item | Commit | Status |
+| --- | ---------- | ---- | ------ | ------ |
+| Sat | 2027-01-30 |      |        |        |
+| Sun | 2027-01-31 |      |        |        |
+| Mon | 2027-02-01 |      |        |        |
+| Tue | 2027-02-02 |      |        |        |
+| Wed | 2027-02-03 |      |        |        |
+| Thu | 2027-02-04 |      |        |        |
+| Fri | 2027-02-05 |      |        |        |
 
 ## Week 7, Feb 6 – Feb 12: the security scan
 
 **Done when:** one run shows ZAP passive findings for the demo app and none
 for any other host.
 
-| Day | Date | Item | Commit | Status |
-|---|---|---|---|---|
-| Sat | 2027-02-06 | | | |
-| Sun | 2027-02-07 | | | |
-| Mon | 2027-02-08 | | | |
-| Tue | 2027-02-09 | | | |
-| Wed | 2027-02-10 | | | |
-| Thu | 2027-02-11 | | | |
-| Fri | 2027-02-12 | | | |
+| Day | Date       | Item | Commit | Status |
+| --- | ---------- | ---- | ------ | ------ |
+| Sat | 2027-02-06 |      |        |        |
+| Sun | 2027-02-07 |      |        |        |
+| Mon | 2027-02-08 |      |        |        |
+| Tue | 2027-02-09 |      |        |        |
+| Wed | 2027-02-10 |      |        |        |
+| Thu | 2027-02-11 |      |        |        |
+| Fri | 2027-02-12 |      |        |        |
 
 ## Week 8, Feb 13 – Feb 19: Jira
 
 **Done when:** a failing run files exactly one Jira issue with the video
 attached, and a second run adds a comment, not a new issue.
 
-| Day | Date | Item | Commit | Status |
-|---|---|---|---|---|
-| Sat | 2027-02-13 | | | |
-| Sun | 2027-02-14 | | | |
-| Mon | 2027-02-15 | | | |
-| Tue | 2027-02-16 | | | |
-| Wed | 2027-02-17 | | | |
-| Thu | 2027-02-18 | | | |
-| Fri | 2027-02-19 | | | |
+| Day | Date       | Item | Commit | Status |
+| --- | ---------- | ---- | ------ | ------ |
+| Sat | 2027-02-13 |      |        |        |
+| Sun | 2027-02-14 |      |        |        |
+| Mon | 2027-02-15 |      |        |        |
+| Tue | 2027-02-16 |      |        |        |
+| Wed | 2027-02-17 |      |        |        |
+| Thu | 2027-02-18 |      |        |        |
+| Fri | 2027-02-19 |      |        |        |
 
 ## Week 9, Feb 20 – Feb 26: trust tools and CI
 
 **Done when:** CI is green and the bench table shows results from models you
 actually ran.
 
-| Day | Date | Item | Commit | Status |
-|---|---|---|---|---|
-| Sat | 2027-02-20 | | | |
-| Sun | 2027-02-21 | | | |
-| Mon | 2027-02-22 | | | |
-| Tue | 2027-02-23 | | | |
-| Wed | 2027-02-24 | | | |
-| Thu | 2027-02-25 | | | |
-| Fri | 2027-02-26 | | | |
+| Day | Date       | Item | Commit | Status |
+| --- | ---------- | ---- | ------ | ------ |
+| Sat | 2027-02-20 |      |        |        |
+| Sun | 2027-02-21 |      |        |        |
+| Mon | 2027-02-22 |      |        |        |
+| Tue | 2027-02-23 |      |        |        |
+| Wed | 2027-02-24 |      |        |        |
+| Thu | 2027-02-25 |      |        |        |
+| Fri | 2027-02-26 |      |        |        |
 
 ## Week 10, Feb 27 – Mar 5: launch prep
 
 **Done when:** you get from `npx probewright init` to a passing demo test
 using only the README.
 
-| Day | Date | Item | Commit | Status |
-|---|---|---|---|---|
-| Sat | 2027-02-27 | | | |
-| Sun | 2027-02-28 | | | |
-| Mon | 2027-03-01 | | | |
-| Tue | 2027-03-02 | | | |
-| Wed | 2027-03-03 | | | |
-| Thu | 2027-03-04 | | | |
-| Fri | 2027-03-05 | | | |
+| Day | Date       | Item | Commit | Status |
+| --- | ---------- | ---- | ------ | ------ |
+| Sat | 2027-02-27 |      |        |        |
+| Sun | 2027-02-28 |      |        |        |
+| Mon | 2027-03-01 |      |        |        |
+| Tue | 2027-03-02 |      |        |        |
+| Wed | 2027-03-03 |      |        |        |
+| Thu | 2027-03-04 |      |        |        |
+| Fri | 2027-03-05 |      |        |        |
 
 Publishing to npm, making the repo public, and posting about it are separate
 decisions after Week 10, once the launch checklist is done.

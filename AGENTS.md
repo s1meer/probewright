@@ -108,18 +108,18 @@ Orchestrator (main, via hc)        Analyst (Gemini, risky days only)    Implemen
 When told to run today, the Orchestrator follows this procedure:
 
 a. Read `STATE.md`, today's `PLAN.md` item, and the last `JOURNAL.md` entry.
-   Write `handoff/<date>-task.md`.
+Write `handoff/<date>-task.md`.
 b. **Risky day only:** start Gemini as a helper with the task file; save its
-   printed research to `handoff/<date>-research.md`.
+printed research to `handoff/<date>-research.md`.
 c. Start OpenCode as a helper in `../probewright-build` on
-   `day/<date>-<slug>` with the task (and research, if any). Wait for its
-   report.
+`day/<date>-<slug>` with the task (and research, if any). Wait for its
+report.
 d. Review its branch itself: run typecheck, lint, format:check,
-   test:coverage, read the diff, and try to break any policy change.
-   **Risky day:** also have Gemini review and save it to
-   `review/<date>-gemini.md`.
+test:coverage, read the diff, and try to break any policy change.
+**Risky day:** also have Gemini review and save it to
+`review/<date>-gemini.md`.
 e. If anything fails, send OpenCode the exact fixes and repeat (d). Never fix
-   its code silently — the fix has to come from OpenCode.
+its code silently — the fix has to come from OpenCode.
 f. When green: merge to `main`, update `PLAN.md` status, add today's
-   `JOURNAL.md` entry, rewrite `STATE.md`, run `scripts/whoami.sh`, then
-   `git push`. Stop the helpers (`hc kill`/`hc rm`).
+`JOURNAL.md` entry, rewrite `STATE.md`, run `scripts/whoami.sh`, then
+`git push`. Stop the helpers (`hc kill`/`hc rm`).

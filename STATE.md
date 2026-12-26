@@ -8,6 +8,7 @@ Last commit: `35ea9ee` style: add prettier config and format.
 Tests: 83 passed, 6 files (`pnpm test`).
 
 Open items:
+
 - Step-budget wiring (`config.budgets.maxStepsPerRun`/`maxActionsPerBatch` →
   an actual gate call) belongs to the runner, which doesn't exist yet —
   that's Week 3 (`feat(runner): scripted runs`), not a Week 1 gap.
