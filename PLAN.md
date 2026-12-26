@@ -31,7 +31,7 @@ demo app runs through login, quote, Review and history.
 
 | Day | Date       | Item | Commit | Status |
 | --- | ---------- | ---- | ------ | ------ |
-| Sat | 2027-01-02 |      |        |        |
+| Sat | 2027-01-02 | Action JSON parser: zod discriminated union on `kind`, strict per-branch, reject unknown kinds and extra keys                                                       | `e5e6e75`                                                                   | done   |
 | Sun | 2027-01-03 |      |        |        |
 | Mon | 2027-01-04 |      |        |        |
 | Tue | 2027-01-05 |      |        |        |

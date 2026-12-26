@@ -125,3 +125,49 @@ edit denied, `git push`/`commit`/`checkout` and `gh` denied, only
 
 **Next:** Week 2, Day 1 — action JSON parser (unchanged; today was setup,
 not a `PLAN.md` day).
+
+### Later still: Week 2, Day 1 — the action JSON parser
+
+First full run of the daily loop end to end: task handed to the Implementer,
+built on its own branch, reviewed by the Orchestrator, merged.
+
+**Commits:**
+
+- `e5e6e75` feat(parser): add strict zod action parser
+- `b713301` docs(handoff): record action parser day done
+- `1692d29` docs(handoff): add action parser day task
+- merge commit: Week 2 Day 1 — action JSON parser
+
+**Built:** `packages/core/src/parser/actions.ts` — a zod discriminated union
+on `kind`, one `.strict()` object per `Action` branch (including a nested
+strict union for `assert.check`), rejecting both unknown `kind`s and extra
+keys on a recognized one. `parseActions(input: unknown): Action[]` accepts
+either a single action object or an array. Re-exported `parseActions` and
+`actionSchema` from `packages/core/src/index.ts`. Added two malformed-URL
+test cases to `hostAllowed.test.ts`, closing a pre-existing uncovered catch
+branch so `src/policy/**` stayed at 100% once `src/parser/**` joined it in
+`vitest.config.ts`.
+
+**Fixed found during opencode's own run:** the first implementation left one
+line of `hostAllowed.ts` uncovered (`6-7`, the malformed-URL catch branch) —
+caught by the coverage gate itself, not by the Orchestrator's review; two
+test cases closed it before the branch was ever reported ready.
+
+**Note on `hc`:** `opencode run --session <date-slug>` rejected an
+arbitrary session id (`Expected a string starting with "ses"`) — the
+AGENTS.md guidance to reuse a date-slug session id across the day doesn't
+hold with this `opencode` version; a first `run` must omit `--session` and
+let it mint one, then reuse the minted id (format `ses_...`) for any
+same-day follow-up.
+
+**Orchestrator review:** read the diff, re-ran `typecheck`/`lint`/
+`format:check`/`test:coverage` independently on the `day/*` branch, then
+adversarially probed `parseActions` with `tsx` (`null`, `42`, nested
+arrays, wrong-cased `kind`, prototype-style keys) — all rejected correctly,
+no gaps found. Routine day, so the Reviewer (OpenCode, read-only) was not
+brought in, per `AGENTS.md`.
+
+**Tests:** 103 passed, 7 files, 100% coverage overall including the new
+`src/parser/**` (`pnpm test:coverage`).
+
+**Next:** Week 2, Day 2.
