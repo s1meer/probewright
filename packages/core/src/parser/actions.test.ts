@@ -122,6 +122,18 @@ const invalidCases: Array<{ input: unknown; label: string }> = [
     label: 'rule args containing a prototype key is rejected',
   },
   {
+    input: JSON.parse(
+      '{"kind":"navigate","url":"https://example.com","__proto__":"y"}',
+    ),
+    label: 'top-level action containing a __proto__ key is rejected',
+  },
+  {
+    input: JSON.parse(
+      '{"kind":"navigate","url":"https://example.com","constructor":"y"}',
+    ),
+    label: 'top-level action containing a constructor key is rejected',
+  },
+  {
     input: { kind: 'NAVIGATE', url: 'https://example.com' },
     label: 'top-level action with wrong-cased kind is rejected',
   },
