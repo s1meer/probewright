@@ -14,6 +14,12 @@ const FRONT_MATTER_DELIMITER = '---';
 const HEADING_PREFIX = '## ';
 const FENCE_OPEN_PATTERN = /^(`{3,}|~{3,})/;
 
+interface QaLine {
+  text: string;
+  line: number;
+  inFence: boolean;
+}
+
 function isFenceCloser(line: string, opener: string): boolean {
   const fenceChar = opener.charAt(0);
   return (
@@ -33,6 +39,29 @@ function matchFenceOpener(trimmed: string): string | null {
     return null;
   }
   return marker;
+}
+
+function annotateLines(lines: string[]): QaLine[] {
+  const annotated: QaLine[] = [];
+  let openFence: string | null = null;
+  for (const [index, text] of lines.entries()) {
+    let inFence = false;
+    const trimmed = text.trim();
+    if (openFence !== null) {
+      inFence = true;
+      if (isFenceCloser(trimmed, openFence)) {
+        openFence = null;
+      }
+    } else {
+      const fence = matchFenceOpener(trimmed);
+      if (fence !== null) {
+        inFence = true;
+        openFence = fence;
+      }
+    }
+    annotated.push({ text, line: index + 1, inFence });
+  }
+  return annotated;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -73,26 +102,16 @@ function parseFrontMatter(lines: string[]): {
   return { frontMatter: parsed, bodyStart: closingIndex + 1 };
 }
 
-function parseTests(bodyLines: string[]): QaTest[] {
-  const headings: Array<{ title: string; offset: number }> = [];
-  let openFence: string | null = null;
-  for (const [offset, line] of bodyLines.entries()) {
-    const trimmed = line.trim();
-    if (openFence !== null) {
-      if (isFenceCloser(trimmed, openFence)) {
-        openFence = null;
-      }
+function parseTests(bodyLines: QaLine[]): QaTest[] {
+  const headings: Array<{ title: string; bodyIndex: number }> = [];
+  for (const [index, line] of bodyLines.entries()) {
+    if (line.inFence) {
       continue;
     }
-    const fence = matchFenceOpener(trimmed);
-    if (fence !== null) {
-      openFence = fence;
-      continue;
-    }
-    if (line.startsWith(HEADING_PREFIX)) {
+    if (line.text.startsWith(HEADING_PREFIX)) {
       headings.push({
-        title: line.slice(HEADING_PREFIX.length).trim(),
-        offset,
+        title: line.text.slice(HEADING_PREFIX.length).trim(),
+        bodyIndex: index,
       });
     }
   }
@@ -103,25 +122,26 @@ function parseTests(bodyLines: string[]): QaTest[] {
 
   return headings.map((heading, index) => {
     const next = headings[index + 1];
-    const end = next ? next.offset : bodyLines.length;
+    const end = next ? next.bodyIndex : bodyLines.length;
     const body = bodyLines
-      .slice(heading.offset + 1, end)
+      .slice(heading.bodyIndex + 1, end)
+      .map((line) => line.text)
       .join('\n')
       .trim();
     return { title: heading.title, body };
   });
 }
 
-function assertNoPreamble(bodyLines: string[]): void {
-  const firstHeadingIndex = bodyLines.findIndex((line) =>
-    line.startsWith(HEADING_PREFIX),
+function assertNoPreamble(bodyLines: QaLine[]): void {
+  const firstHeadingIndex = bodyLines.findIndex(
+    (line) => !line.inFence && line.text.startsWith(HEADING_PREFIX),
   );
   if (firstHeadingIndex === -1) {
     return;
   }
 
   const preamble = bodyLines.slice(0, firstHeadingIndex);
-  if (preamble.some((line) => line.trim() !== '')) {
+  if (preamble.some((line) => line.text.trim() !== '')) {
     throw new Error('Unexpected text before the first ## heading');
   }
 }
@@ -129,7 +149,7 @@ function assertNoPreamble(bodyLines: string[]): void {
 export function parseQaFile(input: string): QaFile {
   const lines = input.replace(/\r\n?/g, '\n').split('\n');
   const { frontMatter, bodyStart } = parseFrontMatter(lines);
-  const bodyLines = lines.slice(bodyStart);
+  const bodyLines = annotateLines(lines).slice(bodyStart);
   assertNoPreamble(bodyLines);
   const tests = parseTests(bodyLines);
   return { frontMatter, tests };
