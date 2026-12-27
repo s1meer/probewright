@@ -268,6 +268,43 @@ unlike this morning's fence-parsing work.
 **Next:** Week 2, Day 5 — the demo app's quote page, deterministic fee
 math, unit tests for the fee calculation. Routine, no Reviewer.
 
+### Later: Round 3 commit 2 — demo app: quote page
+
+Routine, no Reviewer.
+
+**Built:** `src/fee.ts`'s `calculateFee(amount)` =
+`Math.round(amount * 2.5) / 100` — test-first, including a case
+(`1.4`) that would misround under the naive `amount * 0.025` approach
+(binary floating point gives `0.034999999999999996`, which `toFixed`
+rounds down to `0.03`; the exact fee is `0.035`, which should round
+half-up to `0.04` — the chosen formula gets this right because it rounds
+the fee-in-cents to an integer before dividing, rather than rounding the
+already-imprecise dollar amount). Throws on negative or non-finite input;
+the page handler, not `calculateFee`, is responsible for turning bad user
+input into a validation message. `Session` gained an optional
+`pendingQuote`; `setPendingQuote` mutates the session object in place
+(confirmed deliberately, not by accident — this is why the POST handler's
+immediate re-render sees the just-set fee without a second session
+lookup). `GET`/`POST /quote`, both session-gated like `/dashboard`;
+invalid amount re-renders with `#quote-error` and never reaches
+`calculateFee`; a dashboard nav link added. Deliberately no `/review`
+reference anywhere in this commit (that route doesn't exist until the
+next one) — confirmed nothing is ever a dead link even transiently.
+
+Verified live outside the test suite: built the package, logged in with a
+throwaway generated password, POSTed `amount=100` to `/quote` with the
+resulting session cookie, got back `Fee: $2.50` — matching
+`examples/quote.qa.md`'s golden fixture exactly.
+
+**Commits:** `342bd12` (fee math + quote page + tests), `6861bc5`
+(handoff). Merge `5fddf04`, plus this journal/state update.
+
+**Tests:** 186 passed in `@probewright/core` (unchanged) + 36 passed in
+`@probewright/demo-app`.
+
+**Next:** Week 2, Day 6 — the demo app's review + history page. Routine,
+no Reviewer. Last item of today's plan.
+
 ## 2026-12-26
 
 All of Week 1 landed today — a week ahead of the Fri Jan 1 target — plus the
