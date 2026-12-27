@@ -3,6 +3,7 @@ import { URL } from 'node:url';
 import { getSession, readSessionId } from './session.js';
 import { handleLoginSubmit, renderLoginPage } from './pages/login.js';
 import { renderDashboardPage } from './pages/dashboard.js';
+import { handleQuoteSubmit, renderQuotePage } from './pages/quote.js';
 
 export function createServer(): http.Server {
   return http.createServer((req, res) => {
@@ -33,6 +34,35 @@ export function createServer(): http.Server {
       }
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(renderDashboardPage(session));
+      return;
+    }
+
+    if (method === 'GET' && pathname === '/quote') {
+      const session = getSession(readSessionId(req.headers.cookie));
+      if (!session) {
+        res.writeHead(302, { Location: '/login' });
+        res.end();
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(renderQuotePage(session));
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/quote') {
+      const sessionId = readSessionId(req.headers.cookie);
+      const session = getSession(sessionId);
+      if (sessionId === undefined || !session) {
+        res.writeHead(302, { Location: '/login' });
+        res.end();
+        return;
+      }
+      handleQuoteSubmit(req, res, sessionId, session).catch(() => {
+        if (!res.headersSent) {
+          res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+          res.end('Internal Server Error');
+        }
+      });
       return;
     }
 
