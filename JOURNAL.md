@@ -353,6 +353,44 @@ reserved for a separate later round, not part of today's three rounds.
 buffer) went unused since the week finished clean. Whatever comes next is
 the user's call.
 
+### Later: Round 4 — Week 2 buffer, `v0.0.2` gate
+
+No new features. Two parts: one regression test, then checking Week 2's
+"done when" against `main` for real before deciding whether to tag.
+
+**Built:** `packages/demo-app/src/fullFlow.test.ts` — one `it()` chaining
+the entire demo-app flow in a single session (login → dashboard → quote
+→ review → confirm → history), asserting the exact values the three
+golden `.qa.md` files expect (`alice@example.com`, `$2.50` for amount
+`100`, `Q-1001`), plus two assertions that didn't exist anywhere before
+today: the test password never appears in any response body or header
+across the whole chain, and never appears in any `stdout`/`stderr` write
+captured via `vi.spyOn` for the duration of the test. No production code
+changed — routine, no Reviewer.
+
+**Week 2 "done when" check against `main`** (not taken on faith from
+earlier rounds' notes — re-verified today): both conditions met. "The
+parser returns three tests from the example files" traces back to Day
+2's own task doc, which explicitly ties this line to the inline
+`threeTestsFile` fixture (still passing); the three real example files
+additionally parse correctly via their golden tests, though their
+combined count is four tests, not three — flagged for transparency, not
+treated as a gap, given that established Day-2 precedent for what the
+line checks. "The demo app runs through login, quote, Review and
+history" is met, now backed by a permanent CI-run test rather than only
+a manual Round 3 check. Nothing on the unmet list.
+
+**Commits:** `52eff19` (full-flow test), `11b39dc` (handoff). Merge
+`abc6419`, plus this journal/state update.
+
+**Tests:** 186 passed in `@probewright/core` (unchanged, 100% coverage) +
+36 passed in `@probewright/demo-app`.
+
+**`v0.0.2`:** gate is `pnpm test`/`typecheck`/`lint`/`format:check` green
+locally (confirmed) and GitHub Actions green on `main` at this round's
+final commit — tagged only if both hold once that commit is pushed and
+CI finishes (see the tag itself, or its absence, for the outcome).
+
 ## 2026-12-26
 
 All of Week 1 landed today — a week ahead of the Fri Jan 1 target — plus the
