@@ -2,6 +2,94 @@
 
 Newest first.
 
+## 2026-12-27
+
+Week 2, Day 3 prerequisite: three scoped fixes to `parseQaFile` (fence
+handling, front-matter preamble, bare `\r`). Reviewer on for this round —
+explicit instruction, even though parser work doesn't meet the normal
+risky-day criteria.
+
+**Pre-flight:** OpenCode's free-usage cap, which had blocked both helpers
+partway through Day 2, had reset — confirmed with a trivial probe prompt to
+the Reviewer model before starting real work. No model switch needed, no
+`STATE.md` log for it.
+
+**Built:** `packages/core/src/qa/parseQaFile.ts` — (1) a `## `-looking line
+inside a fenced code block (` ``` ` or `~~~`) no longer starts a new
+test; (2) non-blank text between the front matter and the first `## `
+heading now throws `Unexpected text before the first ## heading` instead of
+being silently dropped (the old `threeTestsFile` fixture's preamble line was
+removed accordingly); (3) bare `\r` line endings normalize to `\n` alongside
+CRLF (`input.replace(/\r\n?/g, '\n')`).
+
+**Three review rounds, not one** — the fence fix alone took real iteration:
+
+1. First Implementer pass: all three fixes landed, green, 100% coverage.
+   Reviewer's first pass caught a real bug before merge: the fence-close
+   check only matched a fixed 3-character marker with `startsWith`, so a
+   4+-backtick fence could be closed early by a shorter line inside it, and
+   a closing line with trailing text (an info string) closed a fence it
+   shouldn't have — concretely, a nested fence containing an info-string
+   line could silently swallow a real `## ` heading. **Verdict: fix first.**
+2. Implementer fixed it by tracking the exact opener run and requiring an
+   exact-or-longer same-character match with nothing else on the closing
+   line. Re-verifying this independently (not just trusting the fix), the
+   Orchestrator found a regression in the fix itself: the new open-fence
+   regex matched even a _single_ leading backtick or tilde, so ordinary
+   inline code at the start of a sentence (e.g. `` `inline` code``) opened a
+   fence that never closed, silently swallowing everything after it —
+   including the next real heading. Implementer fixed this by requiring 3+
+   characters to open (the actual CommonMark minimum). Sent back for
+   re-review.
+3. Reviewer's second pass confirmed both earlier fixes, then found one more
+   of the same class: a backtick-fence opener's info string isn't allowed
+   to contain another backtick per CommonMark (that's the rule that makes
+   inline code spans like `` `this` `` unambiguous) — a line starting with
+   3+ backticks that also had a later backtick run (e.g. a triple-backtick
+   inline code span at the start of a body line) still matched as an opener
+   and could swallow a heading. Reviewer also flagged CommonMark's 0–3-space
+   indentation cap on fence lines; the Orchestrator judged that genuinely
+   out of scope per the task's explicit "don't build a full Markdown fence
+   parser" instruction and logged it in `STATE.md` as a known simplification
+   instead of sending it back. **Verdict: fix first**, for the backtick
+   point only. Implementer fixed it (reject a backtick opener when the
+   remainder of the line contains another backtick; tilde openers
+   unaffected). Reviewer's third pass: **Verdict: merge.**
+
+**Lesson:** a Reviewer verdict of "fix first" on fence/text-scanning logic
+is worth a second independent look even after the named fixes land — two of
+the three real bugs here were only caught by the Orchestrator actually
+re-deriving a counterexample, not by re-reading the diff.
+
+**Commits (oldest → newest):**
+
+- `cf7617a` test(qa): fenced code blocks must not start a new test
+- `5da3adf` fix(qa): ignore ## headings inside fenced code blocks
+- `f4f6fff` test(qa): reject stray text before the first heading
+- `42ecbde` fix(qa): fail on non-blank text before the first heading
+- `f1dc1e3` test(qa): normalize bare CR line endings like LF
+- `9ba0f20` fix(qa): normalize bare CR line endings to LF
+- `255452e` docs(qa): add 2026-12-27 done handoff
+- `bbf105c` style(handoff): format 2026-12-27-done.md
+- `4896410` test(qa): enforce exact CommonMark fence closing rules
+- `00704fb` fix(qa): close fences only on matching marker runs
+- `becbbf4` docs(handoff): record 2026-12-27 fence-closing fix commits
+- `f0d44be` test(qa): single leading backtick or tilde is not a fence
+- `b4676fc` fix(qa): require at least three fence characters to open a fence
+- `564a0bb` docs(handoff): record 2026-12-27 fence minimum-length fix commits
+- `308ac08` test(qa): backtick fence info strings cannot contain backticks
+- `a71ffe7` fix(qa): reject backtick fence openers with backticks in info string
+- `f895349` docs(handoff): record 2026-12-27 backtick info-string fix commits
+
+Merge commit on `main`, plus this journal/state update and a formatting fix
+to the Orchestrator's own `handoff/2026-12-27-task.md` (`d29bcc4`).
+
+**Tests:** 141 passed, 8 files, 100% coverage overall including
+`src/qa/**`.
+
+**Next:** Week 2, Day 3 proper — the `.qa.md` parser part 2, against the
+three example files.
+
 ## 2026-12-26
 
 All of Week 1 landed today — a week ahead of the Fri Jan 1 target — plus the
