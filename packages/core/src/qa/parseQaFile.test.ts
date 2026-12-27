@@ -501,9 +501,9 @@ describe('parseQaFile', () => {
     ].join('\n');
 
     expect(parseQaFile(input).tests[0]!.steps).toEqual([
-      { text: '1. Navigate to /cart', line: 9 },
-      { text: '2. Fill in the coupon', line: 10 },
-      { text: '3. Confirm the order', line: 11 },
+      { text: '1. Navigate to /cart', line: 9, expects: [] },
+      { text: '2. Fill in the coupon', line: 10, expects: [] },
+      { text: '3. Confirm the order', line: 11, expects: [] },
     ]);
   });
 
@@ -520,8 +520,8 @@ describe('parseQaFile', () => {
     ].join('\n');
 
     expect(parseQaFile(input).tests[0]!.steps).toEqual([
-      { text: '- Navigate to /history', line: 6 },
-      { text: '-   Find the row', line: 7 },
+      { text: '- Navigate to /history', line: 6, expects: [] },
+      { text: '-   Find the row', line: 7, expects: [] },
     ]);
   });
 
@@ -539,9 +539,9 @@ describe('parseQaFile', () => {
     ].join('\n');
 
     expect(parseQaFile(input).tests[0]!.steps).toEqual([
-      { text: '1. First', line: 6 },
-      { text: '3. Third', line: 7 },
-      { text: '2. Second', line: 8 },
+      { text: '1. First', line: 6, expects: [] },
+      { text: '3. Third', line: 7, expects: [] },
+      { text: '2. Second', line: 8, expects: [] },
     ]);
   });
 
@@ -576,6 +576,104 @@ describe('parseQaFile', () => {
       '  - Indented dash',
       '1.',
       '- ',
+      '',
+    ].join('\n');
+
+    expect(parseQaFile(input).tests[0]!.steps).toEqual([]);
+  });
+
+  it('attaches an Expect line to the step above it', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '## Login',
+      '',
+      '1. Enter the password',
+      'Expect:   the dashboard loads  ',
+      '',
+    ].join('\n');
+
+    expect(parseQaFile(input).tests[0]!.steps).toEqual([
+      {
+        text: '1. Enter the password',
+        line: 6,
+        expects: [{ text: 'the dashboard loads', line: 7 }],
+      },
+    ]);
+  });
+
+  it('attaches multiple consecutive Expect lines to the same step in order', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '## Login',
+      '',
+      '1. Click the button',
+      'Expect: first outcome',
+      'Expect: second outcome',
+      '',
+    ].join('\n');
+
+    expect(parseQaFile(input).tests[0]!.steps).toEqual([
+      {
+        text: '1. Click the button',
+        line: 6,
+        expects: [
+          { text: 'first outcome', line: 7 },
+          { text: 'second outcome', line: 8 },
+        ],
+      },
+    ]);
+  });
+
+  it('rejects an Expect line with no preceding step in the test', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '## First',
+      '',
+      'Expect: nothing before me',
+      '',
+    ].join('\n');
+
+    expect(() => parseQaFile(input)).toThrow(
+      'Expect without a preceding step (line 6)',
+    );
+  });
+
+  it('does not attach an Expect line across a heading boundary', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '## First',
+      '',
+      '1. First step',
+      '',
+      '## Second',
+      '',
+      'Expect: belongs to no step',
+      '',
+    ].join('\n');
+
+    expect(() => parseQaFile(input)).toThrow(
+      'Expect without a preceding step (line 10)',
+    );
+  });
+
+  it('ignores Expect-like lines inside a fenced code block', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '## Fenced',
+      '',
+      '```',
+      'Expect: not a real expect',
+      '```',
       '',
     ].join('\n');
 
