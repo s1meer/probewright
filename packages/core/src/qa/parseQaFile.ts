@@ -1,8 +1,14 @@
 import { JSON_SCHEMA, load } from 'js-yaml';
 
+export interface QaStep {
+  text: string;
+  line: number;
+}
+
 export interface QaTest {
   title: string;
   body: string;
+  steps: QaStep[];
 }
 
 export interface QaFile {
@@ -13,6 +19,8 @@ export interface QaFile {
 const FRONT_MATTER_DELIMITER = '---';
 const HEADING_PREFIX = '## ';
 const FENCE_OPEN_PATTERN = /^(`{3,}|~{3,})/;
+const NUMBERED_STEP_PATTERN = /^\d+\.\s+\S/;
+const DASH_STEP_PATTERN = /^-\s+\S/;
 
 interface QaLine {
   text: string;
@@ -123,13 +131,26 @@ function parseTests(bodyLines: QaLine[]): QaTest[] {
   return headings.map((heading, index) => {
     const next = headings[index + 1];
     const end = next ? next.bodyIndex : bodyLines.length;
-    const body = bodyLines
-      .slice(heading.bodyIndex + 1, end)
+    const region = bodyLines.slice(heading.bodyIndex + 1, end);
+    const body = region
       .map((line) => line.text)
       .join('\n')
       .trim();
-    return { title: heading.title, body };
+    const steps: QaStep[] = [];
+    for (const line of region) {
+      if (line.inFence) {
+        continue;
+      }
+      if (isStepLine(line.text)) {
+        steps.push({ text: line.text, line: line.line });
+      }
+    }
+    return { title: heading.title, body, steps };
   });
+}
+
+function isStepLine(text: string): boolean {
+  return NUMBERED_STEP_PATTERN.test(text) || DASH_STEP_PATTERN.test(text);
 }
 
 function assertNoPreamble(bodyLines: QaLine[]): void {
