@@ -91,9 +91,25 @@ function parseTests(bodyLines: string[]): QaTest[] {
   });
 }
 
+function assertNoPreamble(bodyLines: string[]): void {
+  const firstHeadingIndex = bodyLines.findIndex((line) =>
+    line.startsWith(HEADING_PREFIX),
+  );
+  if (firstHeadingIndex === -1) {
+    return;
+  }
+
+  const preamble = bodyLines.slice(0, firstHeadingIndex);
+  if (preamble.some((line) => line.trim() !== '')) {
+    throw new Error('Unexpected text before the first ## heading');
+  }
+}
+
 export function parseQaFile(input: string): QaFile {
   const lines = input.replace(/\r\n/g, '\n').split('\n');
   const { frontMatter, bodyStart } = parseFrontMatter(lines);
-  const tests = parseTests(lines.slice(bodyStart));
+  const bodyLines = lines.slice(bodyStart);
+  assertNoPreamble(bodyLines);
+  const tests = parseTests(bodyLines);
   return { frontMatter, tests };
 }
