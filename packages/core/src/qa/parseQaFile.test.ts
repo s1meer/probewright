@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { parseQaFile } from './parseQaFile.js';
 
 const threeTestsFile = [
@@ -865,6 +865,161 @@ describe('parseQaFile', () => {
     ].join('\n');
 
     expect(parseQaFile(input).tests[0]!.steps).toEqual([]);
+  });
+
+  it('resolves a var token inside a rule arg', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      'vars:',
+      '  amount: "100"',
+      '---',
+      '## Quote',
+      '',
+      '1. Fill amount',
+      'rule: fee-matches {"expected":"{{amount}}"}',
+      '',
+    ].join('\n');
+
+    expect(parseQaFile(input).tests[0]!.steps[0]!.rules).toEqual([
+      {
+        name: 'fee-matches',
+        args: { expected: '100' },
+        line: 9,
+      },
+    ]);
+  });
+
+  it('resolves the same var twice in one rule arg value', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      'vars:',
+      '  amount: "7"',
+      '---',
+      '## Quote',
+      '',
+      '1. Fill amount',
+      'rule: fee-matches {"summary":"from {{amount}} to {{amount}}"}',
+      '',
+    ].join('\n');
+
+    expect(parseQaFile(input).tests[0]!.steps[0]!.rules).toEqual([
+      {
+        name: 'fee-matches',
+        args: { summary: 'from 7 to 7' },
+        line: 9,
+      },
+    ]);
+  });
+
+  it('rejects an undefined var token in a step even though steps stay raw', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      'vars:',
+      '  known: yes',
+      '---',
+      '## Test',
+      '',
+      '1. Fill {{undefinedVar}}',
+      '',
+    ].join('\n');
+
+    expect(() => parseQaFile(input)).toThrow(
+      'Undefined variable "undefinedVar" (line 8)',
+    );
+  });
+
+  it('rejects an undefined var token in an Expect line', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '## Test',
+      '',
+      '1. Click',
+      'Expect: shows {{missing}}',
+      '',
+    ].join('\n');
+
+    expect(() => parseQaFile(input)).toThrow(
+      'Undefined variable "missing" (line 7)',
+    );
+  });
+
+  it('rejects an undefined var token in a rule arg', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '## Quote',
+      '',
+      '1. Click',
+      'rule: fee-matches {"expected":"{{missing}}"}',
+      '',
+    ].join('\n');
+
+    expect(() => parseQaFile(input)).toThrow(
+      'Undefined variable "missing" (line 7)',
+    );
+  });
+
+  it('rejects front matter vars with a non-string value', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      'vars:',
+      '  amount: 100',
+      '---',
+      '## Test',
+      '',
+      'Body.',
+      '',
+    ].join('\n');
+
+    expect(() => parseQaFile(input)).toThrow(
+      'Front matter "vars" must be a mapping of strings',
+    );
+  });
+
+  it('rejects front matter vars that is not a mapping', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      'vars: just-a-string',
+      '---',
+      '## Test',
+      '',
+      'Body.',
+      '',
+    ].join('\n');
+
+    expect(() => parseQaFile(input)).toThrow(
+      'Front matter "vars" must be a mapping of strings',
+    );
+  });
+
+  it('never resolves vars from process.env', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '## Test',
+      '',
+      '1. Click',
+      'Expect: shows {{ONLY_IN_ENV}}',
+      '',
+    ].join('\n');
+
+    vi.stubEnv('ONLY_IN_ENV', 'value');
+    try {
+      expect(() => parseQaFile(input)).toThrow(
+        'Undefined variable "ONLY_IN_ENV" (line 7)',
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 
