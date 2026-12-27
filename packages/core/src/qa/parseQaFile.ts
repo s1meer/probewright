@@ -1,8 +1,14 @@
 import { JSON_SCHEMA, load } from 'js-yaml';
 
+export interface QaExpect {
+  text: string;
+  line: number;
+}
+
 export interface QaStep {
   text: string;
   line: number;
+  expects: QaExpect[];
 }
 
 export interface QaTest {
@@ -21,6 +27,7 @@ const HEADING_PREFIX = '## ';
 const FENCE_OPEN_PATTERN = /^(`{3,}|~{3,})/;
 const NUMBERED_STEP_PATTERN = /^\d+\.\s+\S/;
 const DASH_STEP_PATTERN = /^-\s+\S/;
+const EXPECT_PREFIX = 'Expect:';
 
 interface QaLine {
   text: string;
@@ -137,12 +144,26 @@ function parseTests(bodyLines: QaLine[]): QaTest[] {
       .join('\n')
       .trim();
     const steps: QaStep[] = [];
+    let currentStep: QaStep | null = null;
     for (const line of region) {
       if (line.inFence) {
         continue;
       }
       if (isStepLine(line.text)) {
-        steps.push({ text: line.text, line: line.line });
+        currentStep = { text: line.text, line: line.line, expects: [] };
+        steps.push(currentStep);
+        continue;
+      }
+      if (line.text.startsWith(EXPECT_PREFIX)) {
+        if (currentStep === null) {
+          throw new Error(
+            `Expect without a preceding step (line ${line.line})`,
+          );
+        }
+        currentStep.expects.push({
+          text: line.text.slice(EXPECT_PREFIX.length).trim(),
+          line: line.line,
+        });
       }
     }
     return { title: heading.title, body, steps };
