@@ -193,6 +193,21 @@ describe('parseQaFile', () => {
     );
   });
 
+  it('does not treat a fenced fake heading as the first top-level heading', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '',
+      '```',
+      '## Not a heading',
+      '```',
+      '',
+    ].join('\n');
+
+    expect(() => parseQaFile(input)).toThrow('No top-level ## headings found');
+  });
+
   it('allows blank lines between front matter and the first ## heading', () => {
     const input = [
       '---',
