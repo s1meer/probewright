@@ -14,11 +14,13 @@ OpenCode's account-wide free-usage cap, which had blocked both helpers
 partway through Day 2, had reset by today — confirmed with a trivial probe
 prompt to the Reviewer model before starting. No model switch was needed.
 
-Last commit: merge of Week 2 Day 3 — the `.qa.md` parser part 2
-(`day/2026-12-27-qa-parser-part2`, merge commit `455034e`), plus the
-task/research handoff docs (`6793c9a`).
+Also today: Round 3 commit 0 — `KNOWN_RULE_NAMES` made injectable via
+`parseQaFile`'s new `knownRuleNames` option, public default now empty (see
+below; resolves the editorial-call open item from Day 3 proper).
 
-Tests: 185 passed, 9 files, 100% coverage overall (`pnpm test:coverage`),
+Last commit: merge of Round 3 commit 0 (`day/2026-12-27-rule-names-injectable`).
+
+Tests: 186 passed, 9 files, 100% coverage overall (`pnpm test:coverage`),
 including `src/qa/**`.
 
 Team: Claude Code (Orchestrator, merges/pushes) + two OpenCode instances via
@@ -40,10 +42,8 @@ annotation to the body only). Summary:
   current test; either with no preceding step is a parse error.
 - `rule:` lines validate through the existing `assertionSchema`'s `rule`
   branch (so the `__proto__`/`constructor`/`prototype` guard applies), then
-  check name against `KNOWN_RULE_NAMES` — an explicitly-labeled Week-5
-  placeholder registry, currently just `fee-matches`,
-  `credentials-not-logged`, `history-shows-entry` (exactly what the golden
-  files below use).
+  check name against a caller-supplied `knownRuleNames` set (see Round 3
+  commit 0 below — the production default is now empty).
 - `{{vars}}` resolve from front matter `vars` only; every token's
   _existence_ is validated everywhere it appears (including step/`Expect:`
   text, which is never rewritten) — undefined names fail by name and line.
@@ -83,23 +83,28 @@ Open items:
   just headings. Still judged out of scope per the parser's explicit
   "simple line checks, not a full Markdown parser" design — revisit if
   real `.qa.md` content ever hits this.
-- `KNOWN_RULE_NAMES` (`fee-matches`, `credentials-not-logged`,
-  `history-shows-entry`) is an Orchestrator editorial call, diverging from
-  the Reviewer's research recommendation of an empty default allowlist (to
-  avoid "inventing policy" ahead of Week 5's real rule registry). Chosen
-  instead so the golden files exercise rule resolution and secret
-  placeholders end-to-end. Flagged for the user to override; see
-  `handoff/2026-12-27-research-2.md` for both sides. Week 5 ("CLI and
-  fintech rules") should treat this as a placeholder to replace, not a
-  starting point to extend.
 
-Resolved today (no longer open items): `assertNoPreamble`'s heading scan is
-now genuinely fence-aware (shares one `annotateLines` pass with everything
-else) rather than "coincidentally safe by construction" — the item logged
-after this morning's round is closed.
+Resolved today (no longer open items):
 
-Next: Week 2, Days 4–6 — the demo app (login, then quote, then
-Review+history, one merge each).
+- `assertNoPreamble`'s heading scan is now genuinely fence-aware (shares
+  one `annotateLines` pass with everything else) rather than
+  "coincidentally safe by construction" — the item logged after this
+  morning's Day 3 prerequisite round is closed.
+- The `KNOWN_RULE_NAMES` editorial-call item is closed by Round 3 commit
+  0: `parseQaFile(input, options)` now takes
+  `options.knownRuleNames?: ReadonlySet<string>`, defaulting to an empty
+  set in the public API — no more divergence from the Reviewer's original
+  research recommendation. The three names
+  (`fee-matches`/`credentials-not-logged`/`history-shows-entry`) now live
+  only in `packages/core/src/qa/ruleNames.fixture.ts`
+  (`TEST_KNOWN_RULE_NAMES`), a test-only fixture excluded from coverage
+  thresholds, used by `parseQaFile.test.ts`/`parseQaFile.golden.test.ts`.
+  Week 5 ("CLI and fintech rules") builds the real registry and passes its
+  own set via this option — nothing to migrate away from.
+
+Next: Week 2, Days 4–6 — the local demo app (login+session, then quote with
+deterministic fee math, then review+history), one merge per page, Reviewer
+on for the login/auth commit only.
 
 See `PLAN.md` for the full 10-week schedule, `AGENTS.md` for the team setup,
 and `JOURNAL.md` for the day's detail.
