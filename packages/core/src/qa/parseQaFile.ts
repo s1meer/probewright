@@ -36,6 +36,10 @@ export interface QaFile {
   tests: QaTest[];
 }
 
+export interface ParseQaFileOptions {
+  knownRuleNames?: ReadonlySet<string>;
+}
+
 const FRONT_MATTER_DELIMITER = '---';
 const HEADING_PREFIX = '## ';
 const FENCE_OPEN_PATTERN = /^(`{3,}|~{3,})/;
@@ -45,15 +49,6 @@ const EXPECT_PREFIX = 'Expect:';
 const RULE_PREFIX = 'rule:';
 const VAR_TOKEN_PATTERN = /\{\{([A-Za-z_][A-Za-z0-9_-]*)\}\}/g;
 const SINGLE_VAR_TOKEN_PATTERN = /^\{\{([A-Za-z_][A-Za-z0-9_-]*)\}\}$/;
-
-// Week-5 placeholder: today this only proves the name/args parsing and
-// resolution mechanism works end-to-end. The real registry and the rules'
-// actual check logic belong to Week 5 ("CLI and fintech rules").
-export const KNOWN_RULE_NAMES: ReadonlySet<string> = new Set([
-  'fee-matches',
-  'credentials-not-logged',
-  'history-shows-entry',
-]);
 
 interface QaLine {
   text: string;
@@ -207,6 +202,7 @@ function parseTests(
   bodyLines: QaLine[],
   vars: Map<string, string>,
   secrets: Set<string>,
+  knownRuleNames: ReadonlySet<string>,
 ): QaTest[] {
   const headings: Array<{ title: string; bodyIndex: number }> = [];
   for (const [index, line] of bodyLines.entries()) {
@@ -269,7 +265,7 @@ function parseTests(
           throw new Error(`Rule without a preceding step (line ${line.line})`);
         }
         currentStep.rules.push(
-          parseRuleLine(line.text, line.line, vars, secrets),
+          parseRuleLine(line.text, line.line, vars, secrets, knownRuleNames),
         );
       }
     }
@@ -315,6 +311,7 @@ function parseRuleLine(
   line: number,
   vars: Map<string, string>,
   secrets: Set<string>,
+  knownRuleNames: ReadonlySet<string>,
 ): QaRule {
   const rest = rawText.slice(RULE_PREFIX.length).trim();
   const firstSpace = rest.search(/\s/);
@@ -339,7 +336,7 @@ function parseRuleLine(
     const issue = result.error.issues[0]!;
     throw new Error(`Invalid rule arguments: ${issue.message} (line ${line})`);
   }
-  if (!KNOWN_RULE_NAMES.has(name)) {
+  if (!knownRuleNames.has(name)) {
     throw new Error(`Unknown rule "${name}" (line ${line})`);
   }
   const data = result.data as {
@@ -368,14 +365,18 @@ function assertNoPreamble(bodyLines: QaLine[]): void {
   }
 }
 
-export function parseQaFile(input: string): QaFile {
+export function parseQaFile(
+  input: string,
+  options: ParseQaFileOptions = {},
+): QaFile {
   const lines = input.replace(/\r\n?/g, '\n').split('\n');
   const { frontMatter, bodyStart } = parseFrontMatter(lines);
   const vars = parseVars(frontMatter);
   const secrets = parseSecrets(frontMatter);
   assertNoVarSecretOverlap(vars, secrets);
+  const knownRuleNames = options.knownRuleNames ?? new Set<string>();
   const bodyLines = annotateLines(lines.slice(bodyStart), bodyStart + 1);
   assertNoPreamble(bodyLines);
-  const tests = parseTests(bodyLines, vars, secrets);
+  const tests = parseTests(bodyLines, vars, secrets, knownRuleNames);
   return { frontMatter, tests };
 }

@@ -1,5 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { parseQaFile } from './parseQaFile.js';
+import { TEST_KNOWN_RULE_NAMES } from './ruleNames.fixture.js';
+
+const options = { knownRuleNames: TEST_KNOWN_RULE_NAMES };
 
 const threeTestsFile = [
   '---',
@@ -694,7 +697,7 @@ describe('parseQaFile', () => {
       '',
     ].join('\n');
 
-    expect(parseQaFile(input).tests[0]!.steps).toEqual([
+    expect(parseQaFile(input, options).tests[0]!.steps).toEqual([
       {
         text: '1. Click calculate',
         line: 6,
@@ -722,7 +725,7 @@ describe('parseQaFile', () => {
       '',
     ].join('\n');
 
-    expect(parseQaFile(input).tests[0]!.steps).toEqual([
+    expect(parseQaFile(input, options).tests[0]!.steps).toEqual([
       {
         text: '1. Enter credentials',
         line: 6,
@@ -898,7 +901,7 @@ describe('parseQaFile', () => {
       '',
     ].join('\n');
 
-    expect(parseQaFile(input).tests[0]!.steps[0]!.rules).toEqual([
+    expect(parseQaFile(input, options).tests[0]!.steps[0]!.rules).toEqual([
       {
         name: 'fee-matches',
         args: { expected: '100' },
@@ -921,7 +924,7 @@ describe('parseQaFile', () => {
       '',
     ].join('\n');
 
-    expect(parseQaFile(input).tests[0]!.steps[0]!.rules).toEqual([
+    expect(parseQaFile(input, options).tests[0]!.steps[0]!.rules).toEqual([
       {
         name: 'fee-matches',
         args: { summary: 'from 7 to 7' },
@@ -977,7 +980,7 @@ describe('parseQaFile', () => {
       '',
     ].join('\n');
 
-    expect(() => parseQaFile(input)).toThrow(
+    expect(() => parseQaFile(input, options)).toThrow(
       'Undefined variable "missing" (line 7)',
     );
   });
@@ -1052,7 +1055,7 @@ describe('parseQaFile', () => {
       '',
     ].join('\n');
 
-    expect(parseQaFile(input).tests[0]!.steps[0]!.rules).toEqual([
+    expect(parseQaFile(input, options).tests[0]!.steps[0]!.rules).toEqual([
       {
         name: 'credentials-not-logged',
         args: { password: { secret: 'LOGIN_PASSWORD' } },
@@ -1074,7 +1077,7 @@ describe('parseQaFile', () => {
       '',
     ].join('\n');
 
-    expect(() => parseQaFile(input)).toThrow(
+    expect(() => parseQaFile(input, options)).toThrow(
       'Secret "LOGIN_PASSWORD" cannot be combined with other text (line 8)',
     );
   });
@@ -1094,7 +1097,7 @@ describe('parseQaFile', () => {
       '',
     ].join('\n');
 
-    expect(() => parseQaFile(input)).toThrow(
+    expect(() => parseQaFile(input, options)).toThrow(
       'Secret "LOGIN_PASSWORD" cannot be combined with other text (line 10)',
     );
   });

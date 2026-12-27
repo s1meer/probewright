@@ -3,6 +3,9 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { parseQaFile } from './parseQaFile.js';
+import { TEST_KNOWN_RULE_NAMES } from './ruleNames.fixture.js';
+
+const options = { knownRuleNames: TEST_KNOWN_RULE_NAMES };
 
 const examplesDir = resolve(
   dirname(fileURLToPath(import.meta.url)),
@@ -15,7 +18,7 @@ function readExample(name: string): string {
 
 describe('parseQaFile golden examples', () => {
   it('parses examples/login.qa.md exactly', () => {
-    expect(parseQaFile(readExample('login.qa.md'))).toEqual({
+    expect(parseQaFile(readExample('login.qa.md'), options)).toEqual({
       frontMatter: {
         baseUrl: 'https://app.example.com',
         authorizedBy: 's1meer',
@@ -79,7 +82,7 @@ describe('parseQaFile golden examples', () => {
   });
 
   it('parses examples/quote.qa.md exactly', () => {
-    expect(parseQaFile(readExample('quote.qa.md'))).toEqual({
+    expect(parseQaFile(readExample('quote.qa.md'), options)).toEqual({
       frontMatter: {
         baseUrl: 'https://app.example.com',
         authorizedBy: 's1meer',
@@ -130,7 +133,9 @@ describe('parseQaFile golden examples', () => {
   });
 
   it('parses examples/review-and-history.qa.md exactly', () => {
-    expect(parseQaFile(readExample('review-and-history.qa.md'))).toEqual({
+    expect(
+      parseQaFile(readExample('review-and-history.qa.md'), options),
+    ).toEqual({
       frontMatter: {
         baseUrl: 'https://app.example.com',
         authorizedBy: 's1meer',
