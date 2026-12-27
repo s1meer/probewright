@@ -732,6 +732,23 @@ describe('parseQaFile', () => {
     ]);
   });
 
+  it('rejects a rule name by default when no knownRuleNames are passed', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '## Quote',
+      '',
+      '1. Click calculate',
+      'rule: fee-matches {"expected":"2.50"}',
+      '',
+    ].join('\n');
+
+    expect(() => parseQaFile(input)).toThrow(
+      'Unknown rule "fee-matches" (line 7)',
+    );
+  });
+
   it('rejects an unknown rule name with the rule line number', () => {
     const input = [
       '---',
