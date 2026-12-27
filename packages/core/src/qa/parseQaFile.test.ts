@@ -217,6 +217,12 @@ describe('parseQaFile', () => {
     );
   });
 
+  it('handles bare CR line endings the same as LF', () => {
+    const bareCrInput = threeTestsFile.replace(/\n/g, '\r');
+    expect(bareCrInput).not.toContain('\n');
+    expect(parseQaFile(bareCrInput)).toEqual(parseQaFile(threeTestsFile));
+  });
+
   it('trims heading titles and allows an empty final body', () => {
     const input = [
       '---',
