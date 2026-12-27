@@ -305,6 +305,54 @@ resulting session cookie, got back `Fee: $2.50` — matching
 **Next:** Week 2, Day 6 — the demo app's review + history page. Routine,
 no Reviewer. Last item of today's plan.
 
+### Later: Round 3 commit 3 — demo app: review + history pages
+
+Routine, no Reviewer. Last item of today's plan.
+
+**Built:** `src/history.ts`'s `confirmQuote(amount, fee)` records a
+`ConfirmedQuote` with a sequential `` `Q-${n}` `` id from an in-memory
+counter starting at `1001` — global, not per-session, same simple
+in-memory-state pattern as `session.ts`. `clearPendingQuote` added to
+`session.ts` (mirrors `setPendingQuote`). `GET /review` shows the pending
+quote and a confirm button, or "Nothing to review yet." with a link back
+to `/quote` if there isn't one; `POST /review/confirm` confirms it,
+clears the session's pending quote, and shows a confirmation message with
+the real id — a stale/duplicate confirm (no pending quote) renders the
+same "nothing to review" state rather than throwing or recording a bogus
+entry. `GET /history` lists every confirmed quote
+(`<tr data-quote-id="...">` per row), empty table if none yet. The
+"continue to review" link deliberately left out of the quote commit was
+added now that `/review` exists, closing that gap; a dashboard history
+link too.
+
+Verified live outside the test suite, full chain in one run: built the
+package, logged in with a throwaway generated password, POSTed
+`amount=100` to `/quote`, GET `/review` showed the `$100.00`/`$2.50`
+summary, POST `/review/confirm` returned "Quote confirmed (Q-1001).", GET
+`/history` showed the `Q-1001` row as `confirmed` — matching
+`examples/review-and-history.qa.md`'s golden fixture (`quoteId: Q-1001`)
+exactly.
+
+**Commits:** `395bb47` (history + review + history pages + tests),
+`954d0b0` (handoff). Merge `9ae0407`, plus this journal/state/plan
+update.
+
+**Tests:** 186 passed in `@probewright/core` (unchanged, 100% coverage) +
+35 passed in `@probewright/demo-app` (not held to 100%, currently ~91%).
+
+**Today's plan is now fully done:** Round 1 (parser fence/preamble/CR
+fixes), Round 2 (parser part 2: steps/`Expect:`/`rule:`/`{{vars}}`/
+secrets + golden tests), Round 3 (rule-names injectable + the demo app's
+three pages) — 13 merges to `main`, CI green on every single one, nothing
+pushed anywhere but `s1meer/probewright`. `PLAN.md`'s Week 2 "done when"
+condition is satisfied; see its table for the full day-by-commit mapping.
+No `v0.0.2` tag cut today — tagging and the week's buffer were explicitly
+reserved for a separate later round, not part of today's three rounds.
+
+**Next:** Nothing queued. Week 2's remaining calendar slack (its Friday
+buffer) went unused since the week finished clean. Whatever comes next is
+the user's call.
+
 ## 2026-12-26
 
 All of Week 1 landed today — a week ahead of the Fri Jan 1 target — plus the

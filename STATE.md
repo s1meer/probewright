@@ -3,17 +3,17 @@
 Week 1 landed 2026-12-26. Week 2: Days 1–2 (action parser, `.qa.md` parser
 part 1) same day as Week 1; Day 3 prerequisite + proper (fence/preamble/CR
 fixes, then steps/`Expect:`/`rule:`/`{{vars}}`/secrets + golden tests) and
-Round 3 commits 0–2 (rule-names injectable, demo app login, demo app
-quote) all landed today, 2026-12-27. `v0.0.1` tagged for Week 1. Full
-day-by-day detail in `JOURNAL.md`; this file tracks current state and open
-items only.
+Round 3 commits 0–3 (rule-names injectable, demo app login, quote, and
+review+history) all landed today, 2026-12-27 — **today's full plan is
+done.** `v0.0.1` tagged for Week 1. Full day-by-day detail in
+`JOURNAL.md`; this file tracks current state and open items only.
 
-Last commit: merge of Round 3 commit 2 — demo app quote page
-(`day/2026-12-27-demo-app-quote`, merge commit `5fddf04`).
+Last commit: merge of Round 3 commit 3 — demo app review + history pages
+(`day/2026-12-27-demo-app-review-history`, merge commit `9ae0407`).
 
 Tests: 186 passed in `@probewright/core` (9 files, 100% coverage via
-`pnpm test:coverage`) + 36 passed in `@probewright/demo-app` (not held to
-100% — currently ~88%, by design).
+`pnpm test:coverage`) + 35 passed in `@probewright/demo-app` (not held to
+100% — currently ~91%, by design).
 
 Team: Claude Code (Orchestrator, merges/pushes) + two OpenCode instances
 via `hc` — Implementer in `../probewright-build` (default model, broader
@@ -57,9 +57,19 @@ because `tsconfig.base.json` has `esModuleInterop: false`. Routes so far:
 `GET`/`POST /login`, `GET /dashboard` (session-gated), `GET`/`POST /quote`
 (session-gated; `calculateFee(amount) = Math.round(amount * 2.5) / 100`,
 exactly `2.50` for `amount: 100` per the golden fixture; invalid amounts
-re-render with a validation error, never reach `calculateFee`). Verified
-live (not just via tests) end-to-end: login → quote with amount 100 →
-`Fee: $2.50`.
+re-render with a validation error, never reach `calculateFee`). `GET
+/review` (session-gated; shows the pending quote and a confirm button, or
+"Nothing to review yet." if there isn't one), `POST /review/confirm`
+(records the pending quote via `history.ts`'s `confirmQuote` — sequential
+`Q-1001`-style ids from an in-memory counter starting at 1001, global not
+per-session — then clears the session's pending quote and shows a
+confirmation message with the real id), `GET /history` (session-gated;
+lists every confirmed quote, `<tr data-quote-id="...">` per row, empty
+table if nothing confirmed yet). Verified live end-to-end (not just via
+tests), full chain: login → quote (amount 100) → review → confirm →
+history — produced exactly `Fee: $2.50` and `Q-1001`, matching
+`examples/quote.qa.md` and `examples/review-and-history.qa.md`'s golden
+fixtures.
 
 Open items:
 
@@ -90,10 +100,15 @@ unknown>` by design. It accepts `__proto__`/`constructor`/`prototype` as
   leading-indentation cap — judged out of scope per the parser's "simple
   line checks, not a full Markdown parser" design.
 
-Next: Week 2, Day 6 — the demo app's review + history page
-(`examples/review-and-history.qa.md`'s `rule: history-shows-entry`):
-confirm the pending quote, record it with a sequential `Q-1001`-style id,
-list confirmed quotes. Routine, no Reviewer. Last item of today's plan.
+Next: nothing queued — today's plan (Round 1 parser fixes, Round 2 parser
+part 2, Round 3 rule-names/login/quote/review+history) is fully done,
+merged, and pushed with CI green on every commit. Week 2's remaining
+calendar days (Jan 6–8 per `PLAN.md`, landed early same-day like every
+other day this project has run) have no item chosen yet; next session
+picks up wherever the user directs. `PLAN.md`'s Week 2 "done when" is now
+fully satisfied: the parser returns tests from the example files (Day 2 +
+Day 3 golden tests) and the demo app runs through login, quote, Review,
+and history (today's Round 3).
 
 See `PLAN.md` for the full 10-week schedule, `AGENTS.md` for the team
 setup, and `JOURNAL.md` for day-by-day detail.
