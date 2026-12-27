@@ -44,6 +44,7 @@ const DASH_STEP_PATTERN = /^-\s+\S/;
 const EXPECT_PREFIX = 'Expect:';
 const RULE_PREFIX = 'rule:';
 const VAR_TOKEN_PATTERN = /\{\{([A-Za-z_][A-Za-z0-9_-]*)\}\}/g;
+const SINGLE_VAR_TOKEN_PATTERN = /^\{\{([A-Za-z_][A-Za-z0-9_-]*)\}\}$/;
 
 // Week-5 placeholder: today this only proves the name/args parsing and
 // resolution mechanism works end-to-end. The real registry and the rules'
@@ -156,6 +157,31 @@ function parseVars(frontMatter: Record<string, unknown>): Map<string, string> {
   return new Map(Object.entries(raw) as Array<[string, string]>);
 }
 
+function parseSecrets(frontMatter: Record<string, unknown>): Set<string> {
+  const raw = frontMatter.secrets;
+  if (raw === undefined) {
+    return new Set();
+  }
+  if (
+    !Array.isArray(raw) ||
+    !raw.every((value) => typeof value === 'string' && value.length > 0)
+  ) {
+    throw new Error('Front matter "secrets" must be a list of strings');
+  }
+  return new Set(raw as string[]);
+}
+
+function assertNoVarSecretOverlap(
+  vars: Map<string, string>,
+  secrets: Set<string>,
+): void {
+  for (const name of vars.keys()) {
+    if (secrets.has(name)) {
+      throw new Error(`"${name}" is listed as both a var and a secret`);
+    }
+  }
+}
+
 function varNamesIn(text: string): string[] {
   const names: string[] = [];
   for (const match of text.matchAll(VAR_TOKEN_PATTERN)) {
@@ -168,15 +194,20 @@ function validateTokens(
   text: string,
   line: number,
   vars: Map<string, string>,
+  secrets: Set<string>,
 ): void {
   for (const name of varNamesIn(text)) {
-    if (!vars.has(name)) {
+    if (!vars.has(name) && !secrets.has(name)) {
       throw new Error(`Undefined variable "${name}" (line ${line})`);
     }
   }
 }
 
-function parseTests(bodyLines: QaLine[], vars: Map<string, string>): QaTest[] {
+function parseTests(
+  bodyLines: QaLine[],
+  vars: Map<string, string>,
+  secrets: Set<string>,
+): QaTest[] {
   const headings: Array<{ title: string; bodyIndex: number }> = [];
   for (const [index, line] of bodyLines.entries()) {
     if (line.inFence) {
@@ -209,7 +240,7 @@ function parseTests(bodyLines: QaLine[], vars: Map<string, string>): QaTest[] {
         continue;
       }
       if (isStepLine(line.text)) {
-        validateTokens(line.text, line.line, vars);
+        validateTokens(line.text, line.line, vars, secrets);
         currentStep = {
           text: line.text,
           line: line.line,
@@ -226,7 +257,7 @@ function parseTests(bodyLines: QaLine[], vars: Map<string, string>): QaTest[] {
           );
         }
         const expectText = line.text.slice(EXPECT_PREFIX.length).trim();
-        validateTokens(expectText, line.line, vars);
+        validateTokens(expectText, line.line, vars, secrets);
         currentStep.expects.push({
           text: expectText,
           line: line.line,
@@ -237,7 +268,9 @@ function parseTests(bodyLines: QaLine[], vars: Map<string, string>): QaTest[] {
         if (currentStep === null) {
           throw new Error(`Rule without a preceding step (line ${line.line})`);
         }
-        currentStep.rules.push(parseRuleLine(line.text, line.line, vars));
+        currentStep.rules.push(
+          parseRuleLine(line.text, line.line, vars, secrets),
+        );
       }
     }
     return { title: heading.title, body, steps };
@@ -251,10 +284,24 @@ function isStepLine(text: string): boolean {
 function resolveArgValue(
   value: string,
   vars: Map<string, string>,
+  secrets: Set<string>,
   line: number,
 ): QaArgValue {
+  const trimmed = value.trim();
+  const single = SINGLE_VAR_TOKEN_PATTERN.exec(trimmed);
+  if (single !== null) {
+    const name = single[0].slice(2, -2);
+    if (secrets.has(name)) {
+      return { secret: name };
+    }
+  }
   return value.replace(VAR_TOKEN_PATTERN, (token) => {
     const name = token.slice(2, -2);
+    if (secrets.has(name)) {
+      throw new Error(
+        `Secret "${name}" cannot be combined with other text (line ${line})`,
+      );
+    }
     const resolved = vars.get(name);
     if (resolved === undefined) {
       throw new Error(`Undefined variable "${name}" (line ${line})`);
@@ -267,6 +314,7 @@ function parseRuleLine(
   rawText: string,
   line: number,
   vars: Map<string, string>,
+  secrets: Set<string>,
 ): QaRule {
   const rest = rawText.slice(RULE_PREFIX.length).trim();
   const firstSpace = rest.search(/\s/);
@@ -301,7 +349,7 @@ function parseRuleLine(
   };
   const args: Record<string, QaArgValue> = {};
   for (const [key, value] of Object.entries(data.args)) {
-    args[key] = resolveArgValue(value, vars, line);
+    args[key] = resolveArgValue(value, vars, secrets, line);
   }
   return { name: data.rule, args, line };
 }
@@ -324,8 +372,10 @@ export function parseQaFile(input: string): QaFile {
   const lines = input.replace(/\r\n?/g, '\n').split('\n');
   const { frontMatter, bodyStart } = parseFrontMatter(lines);
   const vars = parseVars(frontMatter);
+  const secrets = parseSecrets(frontMatter);
+  assertNoVarSecretOverlap(vars, secrets);
   const bodyLines = annotateLines(lines).slice(bodyStart);
   assertNoPreamble(bodyLines);
-  const tests = parseTests(bodyLines, vars);
+  const tests = parseTests(bodyLines, vars, secrets);
   return { frontMatter, tests };
 }
