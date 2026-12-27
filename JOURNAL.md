@@ -90,6 +90,106 @@ to the Orchestrator's own `handoff/2026-12-27-task.md` (`d29bcc4`).
 **Next:** Week 2, Day 3 proper — the `.qa.md` parser part 2, against the
 three example files.
 
+### Later: Week 2, Day 3 — the `.qa.md` parser, part 2
+
+Risky day. Reviewer researched first (`handoff/2026-12-27-research-2.md`),
+then reviewed the Implementer's branch after it built
+(`review/2026-12-27-reviewer-2.md`, gitignored/local). Merged only after
+an explicit `Verdict: merge`.
+
+**Built:** five features added to `parseQaFile`, each test-first — steps
+(numbered or `- ` lines become `QaStep { text, line, expects, rules }`,
+raw text preserved, absolute line numbers, fence-interior lines ignored);
+`Expect:` attachment to the preceding step within the same test (no step
+before it throws `Expect without a preceding step (line N)`); `rule:`
+lines (also step-attached, on the Reviewer's recommendation rather than
+floating at test level — "recovering source order from a detached array is
+harder than flattening a step-attached one would ever be") parsed as
+`rule: <name> <json-args>` and validated through the existing
+`assertionSchema`'s `rule` branch, so the `__proto__`/`constructor`/
+`prototype` guard and `Record<string, string>` shape check apply for free;
+a small, explicitly-labeled Week-5-placeholder `KNOWN_RULE_NAMES` registry
+(`fee-matches`, `credentials-not-logged`, `history-shows-entry` — exactly
+the three names the golden files below use, no more); `{{vars}}`
+resolution from front matter only (validated everywhere a token appears,
+including step/`Expect:` text, even though that text is never rewritten —
+closing a gap the Reviewer's research flagged: an undefined var in plain
+step prose would otherwise silently pass); secrets (`secrets: [NAME, ...]`
+in front matter, names only) resolving a rule arg that's _exactly_ one
+secret token to a `QaSecretRef` placeholder object rather than a string,
+and rejecting a secret token combined with any other text or token. Added
+`examples/login.qa.md`, `examples/quote.qa.md`,
+`examples/review-and-history.qa.md` at the repo root (one per upcoming
+demo-app flow) plus `parseQaFile.golden.test.ts` asserting their exact
+parsed structure by hand, not snapshots. `*.qa.md` added to
+`.prettierignore` so Prettier can't reflow the line-number-sensitive
+fixtures. Required refactor done first: fence tracking (hardened earlier
+today) now lives in one shared `annotateLines` pass consumed by
+`assertNoPreamble`, heading detection, and the new scanners — closing the
+`assertNoPreamble` fence-blindness item logged after this morning's round
+as "coincidentally safe," which is now genuinely fixed rather than argued
+safe.
+
+**One real bug, caught before merge:** the Orchestrator found it
+independently (confirmed separately by the Reviewer) by actually reading
+`annotateLines`'s call site rather than trusting the Implementer's
+green-tests claim. `annotateLines` was being run over the _whole_ file,
+including the YAML front matter, before slicing to the body — so a
+front-matter YAML value containing a line that merely looked like a fence
+opener (e.g. a `|` block scalar with a lone, never-closed triple-backtick
+line) left a fence "open" across the front-matter/body boundary, silently
+marking the _entire_ body as fence-interior and suppressing all
+heading/step/`Expect:`/`rule:` detection — a completely ordinary file would
+fail with a misleading `No top-level ## headings found` purely because of
+unrelated front-matter content. Fixed by giving `annotateLines` a
+`startLine` offset and calling it only on the body slice
+(`annotateLines(lines.slice(bodyStart), bodyStart + 1)`), so fence state
+can never see front matter at all while absolute line numbers stay
+correct. Reviewer's first pass on the five features had no other findings;
+second pass after this fix: `Verdict: merge`.
+
+**Editorial call, flagged for the user to override if wrong:** the
+Reviewer's research recommended an _empty_ default `KNOWN_RULE_NAMES`
+allowlist (deferring all rule names to Week 5, so the golden files would
+avoid `rule:` lines entirely) to avoid "inventing policy" ahead of
+schedule. The Orchestrator chose instead to keep three explicitly-labeled
+placeholder names, specifically so the golden tests exercise the full
+feature set (including rule resolution and secret placeholders)
+end-to-end rather than skipping `rule:` lines. See
+`handoff/2026-12-27-research-2.md` for the full reasoning on both sides.
+
+**Commits (oldest → newest, on `day/2026-12-27-qa-parser-part2`):**
+
+- `f11c5f0` test(qa): preamble scan ignores fenced fake headings
+- `31a9dac` refactor(qa): share one fence-aware line annotation pass
+- `9087e47` test(qa): extract raw steps with absolute line numbers
+- `31df881` feat(qa): parse steps with absolute line numbers
+- `c5beed3` test(qa): attach Expect lines to the preceding step
+- `7675d1e` feat(qa): attach Expect lines to the preceding step
+- `64c59fc` test(qa): parse validated rule lines attached to steps
+- `e47b7b0` feat(qa): parse validated rule lines attached to steps
+- `223644a` test(qa): resolve and validate front-matter vars tokens
+- `a508f6e` feat(qa): validate and resolve front-matter vars tokens
+- `53771f1` test(qa): validate secret names and secret refs
+- `fbde829` feat(qa): validate secret names and resolve secret references
+- `072c4da` test(qa): add golden tests for three example QA files
+- `a4bb6d4` fix(qa): add Node types for golden test file reads
+- `f885d43` test(qa): prevent front-matter lines from leaking fence state
+- `9f0a710` fix(qa): start fence scanning at the body boundary
+- `7ab9898` docs(handoff): record front-matter fence leak fix
+
+Merge commit `455034e`, plus `6793c9a` (task/research handoff docs) and this
+journal/state/plan update.
+
+**Tests:** 185 passed, 9 files, 100% coverage overall including
+`src/qa/**`. `pnpm install` re-run in the main worktree after merge (new
+`@types/node` devDependency) — no code change, just a stale `node_modules`
+in this worktree.
+
+**Next:** Week 2, Days 4–6 — the demo app (login, then quote, then
+Review+history, one merge each), per the user's order for the rest of
+today.
+
 ## 2026-12-26
 
 All of Week 1 landed today — a week ahead of the Fri Jan 1 target — plus the

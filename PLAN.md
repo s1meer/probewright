@@ -33,7 +33,7 @@ demo app runs through login, quote, Review and history.
 | --- | ---------- | ------------------------------------------------------------------------------------------------------------- | --------- | ------ |
 | Sat | 2027-01-02 | Action JSON parser: zod discriminated union on `kind`, strict per-branch, reject unknown kinds and extra keys | `e5e6e75` | done   |
 | Sun | 2027-01-03 | `.qa.md` parser part 1: YAML front matter + one test per `##` heading                                         | `4bf28fb` | done   |
-| Mon | 2027-01-04 |                                                                                                               |           |        |
+| Mon | 2027-01-04 | `.qa.md` parser part 2: steps, `Expect:`, `rule:`, `{{vars}}`, secrets; golden tests on 3 example files       | `455034e` | done   |
 | Tue | 2027-01-05 |                                                                                                               |           |        |
 | Wed | 2027-01-06 |                                                                                                               |           |        |
 | Thu | 2027-01-07 |                                                                                                               |           |        |

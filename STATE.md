@@ -5,19 +5,20 @@ Week 1 landed early on 2026-12-26; Week 2 Days 1–2 (action parser, then the
 follow-up fixes to the action parser (`rule.args` dangerous keys; top-level
 reserved-key test coverage). `v0.0.1` tagged for Week 1.
 
-Today (2026-12-27), the Week 2 Day 3 prerequisite (`parseQaFile` fence,
-preamble, and bare-CR fixes) landed with the Reviewer on throughout — see
-below.
+Today (2026-12-27): the Week 2 Day 3 prerequisite (`parseQaFile` fence,
+preamble, and bare-CR fixes), then Day 3 proper (steps, `Expect:`, `rule:`,
+`{{vars}}`, secrets, and golden tests on three example files) — both with
+the Reviewer on throughout, the second as an explicit risky day.
 
 OpenCode's account-wide free-usage cap, which had blocked both helpers
 partway through Day 2, had reset by today — confirmed with a trivial probe
 prompt to the Reviewer model before starting. No model switch was needed.
 
-Last commit: merge of the Week 2 Day 3 prerequisite — `parseQaFile` fixes
-(`day/2026-12-27-qa-parser-fixes`), plus a formatting fix to the
-Orchestrator's own task handoff (`d29bcc4`).
+Last commit: merge of Week 2 Day 3 — the `.qa.md` parser part 2
+(`day/2026-12-27-qa-parser-part2`, merge commit `455034e`), plus the
+task/research handoff docs (`6793c9a`).
 
-Tests: 141 passed, 8 files, 100% coverage overall (`pnpm test:coverage`),
+Tests: 185 passed, 9 files, 100% coverage overall (`pnpm test:coverage`),
 including `src/qa/**`.
 
 Team: Claude Code (Orchestrator, merges/pushes) + two OpenCode instances via
@@ -26,21 +27,34 @@ allowlist) and Reviewer in `../probewright-review`
 (`opencode/deepseek-v4.1-flash-free`, read-only, local-only `opencode.json`).
 Neither currently blocked.
 
-Built today: three scoped fixes to
-`packages/core/src/qa/parseQaFile.ts`:
+Built today, Day 3 proper: five features added to
+`packages/core/src/qa/parseQaFile.ts`, plus three example files and golden
+tests — see `JOURNAL.md` for full detail, including the one real bug
+caught before merge (a front-matter YAML value could leak fence state into
+the body, suppressing all heading/step detection; fixed by scoping fence
+annotation to the body only). Summary:
 
-- A `## `-looking line inside a fenced code block (` ``` ` or `~~~`,
-  3+ characters to open, matching CommonMark's minimum) no longer starts a
-  new test. Took three review rounds to get right — see `JOURNAL.md` for
-  the two intermediate bugs (loose fence-close matching; a single leading
-  backtick/tilde wrongly opening a fence) and the final one (a backtick
-  fence's info string can't contain another backtick, per CommonMark,
-  else a code-span-like line at the start of a body falsely opens a fence).
-- Non-blank text between the front matter and the first `## ` heading now
-  throws `Unexpected text before the first ## heading` instead of being
-  silently dropped. The old `threeTestsFile` fixture's preamble line was
-  removed; the "ignored" behavior it used to assert is gone by design.
-- Bare `\r` line endings normalize to `\n` alongside CRLF.
+- Steps (`QaStep { text, line, expects, rules }`) from numbered or `- `
+  lines, raw text and absolute line numbers preserved.
+- `Expect:` and `rule:` lines both attach to the preceding step within the
+  current test; either with no preceding step is a parse error.
+- `rule:` lines validate through the existing `assertionSchema`'s `rule`
+  branch (so the `__proto__`/`constructor`/`prototype` guard applies), then
+  check name against `KNOWN_RULE_NAMES` — an explicitly-labeled Week-5
+  placeholder registry, currently just `fee-matches`,
+  `credentials-not-logged`, `history-shows-entry` (exactly what the golden
+  files below use).
+- `{{vars}}` resolve from front matter `vars` only; every token's
+  _existence_ is validated everywhere it appears (including step/`Expect:`
+  text, which is never rewritten) — undefined names fail by name and line.
+- Secrets (`secrets: [NAME, ...]` in front matter, names only) resolve a
+  rule arg that's exactly one secret token to a `QaSecretRef` placeholder
+  object, never a string; combined with any other text or token, it's a
+  parse error.
+- `examples/login.qa.md`, `examples/quote.qa.md`,
+  `examples/review-and-history.qa.md` (repo root, one per upcoming
+  demo-app flow) with golden tests asserting their exact parsed structure
+  by hand.
 
 Open items:
 
@@ -62,24 +76,30 @@ Open items:
   attacker-controlled properties via the prototype setter. Revisit when
   that config-merge layer is actually built, same pattern as the
   `rule.args` fix.
-- `parseQaFile`'s fence handling (new today) doesn't respect CommonMark's
-  0–3-space leading-indentation cap on fence lines — it treats a fence
-  marker as open/close regardless of leading whitespace, so a 4+-space
-  indented line that should be plain indented-code-block content (not a
-  fence) is still read as one, and vice versa. Flagged by the Reviewer;
-  judged out of scope today per the task's explicit "don't build a full
-  Markdown fence parser" instruction — simple line checks only. Revisit if
-  real `.qa.md` content ever hits this (unlikely for this project's
-  fintech/security QA scripts, which aren't deeply-indented markdown).
-- `assertNoPreamble`'s own first-heading scan isn't fence-aware (unlike
-  `parseTests`'s), but this is confirmed non-blocking by construction: any
-  earlier fence-interior fake heading is always preceded by a fence-open
-  marker line, which is itself non-blank and so already triggers the
-  preamble error correctly. Noted in case future changes to fence/heading
-  scanning invalidate this reasoning.
+- `parseQaFile`'s fence handling doesn't respect CommonMark's 0–3-space
+  leading-indentation cap on fence lines — it treats a fence marker as
+  open/close regardless of leading whitespace. This now also shapes
+  step/`Expect:`/`rule:` detection (they share the same fence pass), not
+  just headings. Still judged out of scope per the parser's explicit
+  "simple line checks, not a full Markdown parser" design — revisit if
+  real `.qa.md` content ever hits this.
+- `KNOWN_RULE_NAMES` (`fee-matches`, `credentials-not-logged`,
+  `history-shows-entry`) is an Orchestrator editorial call, diverging from
+  the Reviewer's research recommendation of an empty default allowlist (to
+  avoid "inventing policy" ahead of Week 5's real rule registry). Chosen
+  instead so the golden files exercise rule resolution and secret
+  placeholders end-to-end. Flagged for the user to override; see
+  `handoff/2026-12-27-research-2.md` for both sides. Week 5 ("CLI and
+  fintech rules") should treat this as a placeholder to replace, not a
+  starting point to extend.
 
-Next: Week 2, Day 3 proper — the `.qa.md` parser part 2, against the three
-example files.
+Resolved today (no longer open items): `assertNoPreamble`'s heading scan is
+now genuinely fence-aware (shares one `annotateLines` pass with everything
+else) rather than "coincidentally safe by construction" — the item logged
+after this morning's round is closed.
+
+Next: Week 2, Days 4–6 — the demo app (login, then quote, then
+Review+history, one merge each).
 
 See `PLAN.md` for the full 10-week schedule, `AGENTS.md` for the team setup,
 and `JOURNAL.md` for the day's detail.
