@@ -43,6 +43,7 @@ const NUMBERED_STEP_PATTERN = /^\d+\.\s+\S/;
 const DASH_STEP_PATTERN = /^-\s+\S/;
 const EXPECT_PREFIX = 'Expect:';
 const RULE_PREFIX = 'rule:';
+const VAR_TOKEN_PATTERN = /\{\{([A-Za-z_][A-Za-z0-9_-]*)\}\}/g;
 
 // Week-5 placeholder: today this only proves the name/args parsing and
 // resolution mechanism works end-to-end. The real registry and the rules'
@@ -141,7 +142,41 @@ function parseFrontMatter(lines: string[]): {
   return { frontMatter: parsed, bodyStart: closingIndex + 1 };
 }
 
-function parseTests(bodyLines: QaLine[]): QaTest[] {
+function parseVars(frontMatter: Record<string, unknown>): Map<string, string> {
+  const raw = frontMatter.vars;
+  if (raw === undefined) {
+    return new Map();
+  }
+  if (
+    !isPlainObject(raw) ||
+    !Object.values(raw).every((value) => typeof value === 'string')
+  ) {
+    throw new Error('Front matter "vars" must be a mapping of strings');
+  }
+  return new Map(Object.entries(raw) as Array<[string, string]>);
+}
+
+function varNamesIn(text: string): string[] {
+  const names: string[] = [];
+  for (const match of text.matchAll(VAR_TOKEN_PATTERN)) {
+    names.push(match[0].slice(2, -2));
+  }
+  return names;
+}
+
+function validateTokens(
+  text: string,
+  line: number,
+  vars: Map<string, string>,
+): void {
+  for (const name of varNamesIn(text)) {
+    if (!vars.has(name)) {
+      throw new Error(`Undefined variable "${name}" (line ${line})`);
+    }
+  }
+}
+
+function parseTests(bodyLines: QaLine[], vars: Map<string, string>): QaTest[] {
   const headings: Array<{ title: string; bodyIndex: number }> = [];
   for (const [index, line] of bodyLines.entries()) {
     if (line.inFence) {
@@ -174,6 +209,7 @@ function parseTests(bodyLines: QaLine[]): QaTest[] {
         continue;
       }
       if (isStepLine(line.text)) {
+        validateTokens(line.text, line.line, vars);
         currentStep = {
           text: line.text,
           line: line.line,
@@ -189,8 +225,10 @@ function parseTests(bodyLines: QaLine[]): QaTest[] {
             `Expect without a preceding step (line ${line.line})`,
           );
         }
+        const expectText = line.text.slice(EXPECT_PREFIX.length).trim();
+        validateTokens(expectText, line.line, vars);
         currentStep.expects.push({
-          text: line.text.slice(EXPECT_PREFIX.length).trim(),
+          text: expectText,
           line: line.line,
         });
         continue;
@@ -199,7 +237,7 @@ function parseTests(bodyLines: QaLine[]): QaTest[] {
         if (currentStep === null) {
           throw new Error(`Rule without a preceding step (line ${line.line})`);
         }
-        currentStep.rules.push(parseRuleLine(line.text, line.line));
+        currentStep.rules.push(parseRuleLine(line.text, line.line, vars));
       }
     }
     return { title: heading.title, body, steps };
@@ -210,7 +248,26 @@ function isStepLine(text: string): boolean {
   return NUMBERED_STEP_PATTERN.test(text) || DASH_STEP_PATTERN.test(text);
 }
 
-function parseRuleLine(rawText: string, line: number): QaRule {
+function resolveArgValue(
+  value: string,
+  vars: Map<string, string>,
+  line: number,
+): QaArgValue {
+  return value.replace(VAR_TOKEN_PATTERN, (token) => {
+    const name = token.slice(2, -2);
+    const resolved = vars.get(name);
+    if (resolved === undefined) {
+      throw new Error(`Undefined variable "${name}" (line ${line})`);
+    }
+    return resolved;
+  });
+}
+
+function parseRuleLine(
+  rawText: string,
+  line: number,
+  vars: Map<string, string>,
+): QaRule {
   const rest = rawText.slice(RULE_PREFIX.length).trim();
   const firstSpace = rest.search(/\s/);
   const name = firstSpace === -1 ? rest : rest.slice(0, firstSpace);
@@ -242,7 +299,11 @@ function parseRuleLine(rawText: string, line: number): QaRule {
     rule: string;
     args: Record<string, string>;
   };
-  return { name: data.rule, args: data.args, line };
+  const args: Record<string, QaArgValue> = {};
+  for (const [key, value] of Object.entries(data.args)) {
+    args[key] = resolveArgValue(value, vars, line);
+  }
+  return { name: data.rule, args, line };
 }
 
 function assertNoPreamble(bodyLines: QaLine[]): void {
@@ -262,8 +323,9 @@ function assertNoPreamble(bodyLines: QaLine[]): void {
 export function parseQaFile(input: string): QaFile {
   const lines = input.replace(/\r\n?/g, '\n').split('\n');
   const { frontMatter, bodyStart } = parseFrontMatter(lines);
+  const vars = parseVars(frontMatter);
   const bodyLines = annotateLines(lines).slice(bodyStart);
   assertNoPreamble(bodyLines);
-  const tests = parseTests(bodyLines);
+  const tests = parseTests(bodyLines, vars);
   return { frontMatter, tests };
 }
