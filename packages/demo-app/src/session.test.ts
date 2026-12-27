@@ -4,6 +4,7 @@ import {
   getSession,
   readSessionId,
   sessionCookie,
+  setPendingQuote,
 } from './session.js';
 
 describe('session', () => {
@@ -15,6 +16,19 @@ describe('session', () => {
   it('returns undefined for an unknown or missing id', () => {
     expect(getSession(undefined)).toBeUndefined();
     expect(getSession('not-a-real-session')).toBeUndefined();
+  });
+
+  it('stores a pending quote on an existing session and ignores unknown ids', () => {
+    const id = createSession('quote@example.com');
+    setPendingQuote(id, { amount: 100, fee: 2.5 });
+    expect(getSession(id)).toEqual({
+      email: 'quote@example.com',
+      pendingQuote: { amount: 100, fee: 2.5 },
+    });
+    expect(() =>
+      setPendingQuote('unknown-session', { amount: 1, fee: 0.03 }),
+    ).not.toThrow();
+    expect(getSession('unknown-session')).toBeUndefined();
   });
 
   it('formats the session cookie without Secure', () => {

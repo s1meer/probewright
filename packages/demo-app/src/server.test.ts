@@ -128,6 +128,9 @@ describe('demo app server', () => {
     expect(dashboard.body).toContain(
       `<p id="welcome-banner">Welcome, ${SEEDED_USER_EMAIL}</p>`,
     );
+    expect(dashboard.body).toContain(
+      '<a href="/quote" id="quote-link">Get a quote</a>',
+    );
     expect(dashboard.body).toContain('Dashboard');
   });
 
@@ -170,6 +173,84 @@ describe('demo app server', () => {
     });
     expect(res.status).toBe(302);
     expect(res.headers.location).toBe('/login');
+  });
+
+  it('redirects to /login when /quote has no session or a bogus cookie', async () => {
+    const noCookie = await request(port, 'GET', '/quote');
+    expect(noCookie.status).toBe(302);
+    expect(noCookie.headers.location).toBe('/login');
+    const bogus = await request(port, 'GET', '/quote', {
+      cookie: 'session=bogus',
+    });
+    expect(bogus.status).toBe(302);
+    expect(bogus.headers.location).toBe('/login');
+    const postNoCookie = await request(port, 'POST', '/quote', {
+      body: new URLSearchParams({ amount: '100' }).toString(),
+    });
+    expect(postNoCookie.status).toBe(302);
+    expect(postNoCookie.headers.location).toBe('/login');
+  });
+
+  it('shows the quote form to a session holder', async () => {
+    const login = await request(port, 'POST', '/login', {
+      body: formBody(SEEDED_USER_EMAIL, testPassword),
+    });
+    const sessionId = sessionIdFrom(login.headers['set-cookie']?.[0]);
+
+    const res = await request(port, 'GET', '/quote', {
+      cookie: `session=${sessionId}`,
+    });
+    expect(res.status).toBe(200);
+    expect(res.body).toContain(
+      '<input type="text" name="amount" id="amount" />',
+    );
+    expect(res.body).toContain(
+      '<button type="submit" id="calculate-button">Calculate</button>',
+    );
+    expect(res.body).not.toContain('fee-line');
+    expect(res.body).not.toContain('quote-error');
+  });
+
+  it('calculates a fee for 100 and keeps it on a later GET /quote', async () => {
+    const login = await request(port, 'POST', '/login', {
+      body: formBody(SEEDED_USER_EMAIL, testPassword),
+    });
+    const sessionId = sessionIdFrom(login.headers['set-cookie']?.[0]);
+
+    const post = await request(port, 'POST', '/quote', {
+      cookie: `session=${sessionId}`,
+      body: new URLSearchParams({ amount: '100' }).toString(),
+    });
+    expect(post.status).toBe(200);
+    expect(post.body).toContain('<p id="fee-line">Fee: $2.50</p>');
+    expect(post.body).not.toContain('quote-error');
+
+    const revisit = await request(port, 'GET', '/quote', {
+      cookie: `session=${sessionId}`,
+    });
+    expect(revisit.status).toBe(200);
+    expect(revisit.body).toContain('<p id="fee-line">Fee: $2.50</p>');
+  });
+
+  it('re-renders /quote with a validation error for invalid amounts', async () => {
+    const login = await request(port, 'POST', '/login', {
+      body: formBody(SEEDED_USER_EMAIL, testPassword),
+    });
+    const sessionId = sessionIdFrom(login.headers['set-cookie']?.[0]);
+
+    for (const raw of ['notanumber', '-5', '-0.01']) {
+      const res = await request(port, 'POST', '/quote', {
+        cookie: `session=${sessionId}`,
+        body: new URLSearchParams({ amount: raw }).toString(),
+      });
+      expect(res.status).toBe(200);
+      expect(res.body).toContain(
+        '<p id="quote-error">Enter a valid amount.</p>',
+      );
+      expect(res.body).not.toContain('fee-line');
+      expect(res.body).not.toContain(raw);
+      expect(res.body).not.toContain('value=');
+    }
   });
 
   it('returns 404 for unknown routes', async () => {
