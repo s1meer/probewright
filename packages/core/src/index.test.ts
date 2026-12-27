@@ -23,7 +23,7 @@ describe('qa re-exports', () => {
       parseQaFile('---\nbaseUrl: https://app.example.com\n---\n## T\n\nB\n'),
     ).toEqual({
       frontMatter: { baseUrl: 'https://app.example.com' },
-      tests: [{ title: 'T', body: 'B' }],
+      tests: [{ title: 'T', body: 'B', steps: [] }],
     });
   });
 });
