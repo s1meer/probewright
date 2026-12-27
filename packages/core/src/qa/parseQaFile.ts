@@ -1,4 +1,17 @@
 import { JSON_SCHEMA, load } from 'js-yaml';
+import { assertionSchema } from '../parser/actions.js';
+
+export interface QaSecretRef {
+  readonly secret: string;
+}
+
+export type QaArgValue = string | QaSecretRef;
+
+export interface QaRule {
+  name: string;
+  args: Record<string, QaArgValue>;
+  line: number;
+}
 
 export interface QaExpect {
   text: string;
@@ -9,6 +22,7 @@ export interface QaStep {
   text: string;
   line: number;
   expects: QaExpect[];
+  rules: QaRule[];
 }
 
 export interface QaTest {
@@ -28,6 +42,16 @@ const FENCE_OPEN_PATTERN = /^(`{3,}|~{3,})/;
 const NUMBERED_STEP_PATTERN = /^\d+\.\s+\S/;
 const DASH_STEP_PATTERN = /^-\s+\S/;
 const EXPECT_PREFIX = 'Expect:';
+const RULE_PREFIX = 'rule:';
+
+// Week-5 placeholder: today this only proves the name/args parsing and
+// resolution mechanism works end-to-end. The real registry and the rules'
+// actual check logic belong to Week 5 ("CLI and fintech rules").
+export const KNOWN_RULE_NAMES: ReadonlySet<string> = new Set([
+  'fee-matches',
+  'credentials-not-logged',
+  'history-shows-entry',
+]);
 
 interface QaLine {
   text: string;
@@ -150,7 +174,12 @@ function parseTests(bodyLines: QaLine[]): QaTest[] {
         continue;
       }
       if (isStepLine(line.text)) {
-        currentStep = { text: line.text, line: line.line, expects: [] };
+        currentStep = {
+          text: line.text,
+          line: line.line,
+          expects: [],
+          rules: [],
+        };
         steps.push(currentStep);
         continue;
       }
@@ -164,6 +193,13 @@ function parseTests(bodyLines: QaLine[]): QaTest[] {
           text: line.text.slice(EXPECT_PREFIX.length).trim(),
           line: line.line,
         });
+        continue;
+      }
+      if (line.text.startsWith(RULE_PREFIX)) {
+        if (currentStep === null) {
+          throw new Error(`Rule without a preceding step (line ${line.line})`);
+        }
+        currentStep.rules.push(parseRuleLine(line.text, line.line));
       }
     }
     return { title: heading.title, body, steps };
@@ -172,6 +208,41 @@ function parseTests(bodyLines: QaLine[]): QaTest[] {
 
 function isStepLine(text: string): boolean {
   return NUMBERED_STEP_PATTERN.test(text) || DASH_STEP_PATTERN.test(text);
+}
+
+function parseRuleLine(rawText: string, line: number): QaRule {
+  const rest = rawText.slice(RULE_PREFIX.length).trim();
+  const firstSpace = rest.search(/\s/);
+  const name = firstSpace === -1 ? rest : rest.slice(0, firstSpace);
+  let parsedArgs: unknown = {};
+  if (firstSpace !== -1) {
+    const rawArgs = rest.slice(firstSpace).trim();
+    try {
+      parsedArgs = JSON.parse(rawArgs);
+    } catch (error) {
+      throw new Error(`Invalid JSON in rule arguments (line ${line})`, {
+        cause: error,
+      });
+    }
+  }
+  const result = assertionSchema.safeParse({
+    kind: 'rule',
+    rule: name,
+    args: parsedArgs,
+  });
+  if (!result.success) {
+    const issue = result.error.issues[0]!;
+    throw new Error(`Invalid rule arguments: ${issue.message} (line ${line})`);
+  }
+  if (!KNOWN_RULE_NAMES.has(name)) {
+    throw new Error(`Unknown rule "${name}" (line ${line})`);
+  }
+  const data = result.data as {
+    kind: 'rule';
+    rule: string;
+    args: Record<string, string>;
+  };
+  return { name: data.rule, args: data.args, line };
 }
 
 function assertNoPreamble(bodyLines: QaLine[]): void {
