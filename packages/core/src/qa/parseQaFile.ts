@@ -12,7 +12,16 @@ export interface QaFile {
 
 const FRONT_MATTER_DELIMITER = '---';
 const HEADING_PREFIX = '## ';
-const FENCE_MARKERS = ['```', '~~~'] as const;
+const FENCE_OPEN_PATTERN = /^(`+|~+)/;
+
+function isFenceCloser(line: string, opener: string): boolean {
+  const fenceChar = opener.charAt(0);
+  return (
+    line.length >= opener.length &&
+    line.charAt(0) === fenceChar &&
+    line === fenceChar.repeat(line.length)
+  );
+}
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return (
@@ -58,14 +67,14 @@ function parseTests(bodyLines: string[]): QaTest[] {
   for (const [offset, line] of bodyLines.entries()) {
     const trimmed = line.trim();
     if (openFence !== null) {
-      if (trimmed.startsWith(openFence)) {
+      if (isFenceCloser(trimmed, openFence)) {
         openFence = null;
       }
       continue;
     }
-    const fence = FENCE_MARKERS.find((marker) => trimmed.startsWith(marker));
-    if (fence !== undefined) {
-      openFence = fence;
+    const fenceMatch = FENCE_OPEN_PATTERN.exec(trimmed);
+    if (fenceMatch !== null) {
+      openFence = fenceMatch[0];
       continue;
     }
     if (line.startsWith(HEADING_PREFIX)) {
