@@ -386,10 +386,11 @@ a manual Round 3 check. Nothing on the unmet list.
 **Tests:** 186 passed in `@probewright/core` (unchanged, 100% coverage) +
 36 passed in `@probewright/demo-app`.
 
-**`v0.0.2`:** gate is `pnpm test`/`typecheck`/`lint`/`format:check` green
-locally (confirmed) and GitHub Actions green on `main` at this round's
-final commit — tagged only if both hold once that commit is pushed and
-CI finishes (see the tag itself, or its absence, for the outcome).
+**`v0.0.2`:** both gate conditions held — `pnpm test`/`typecheck`/`lint`/
+`format:check` green locally, and GitHub Actions green on `main` at
+`f20d843` (confirmed `fullFlow.test.ts` itself ran in that CI log, not
+just locally). Tagged `v0.0.2` on `f20d843`, message "Week 2: parsers and
+the demo app", pushed to `s1meer/probewright`.
 
 ## 2026-12-26
 

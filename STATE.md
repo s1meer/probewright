@@ -1,7 +1,7 @@
 # State
 
 Week 1 landed 2026-12-26 (`v0.0.1` tagged). Week 2 landed in full on
-2026-12-27, across four rounds in one day — Round 1 (`.qa.md` parser
+2026-12-27 (`v0.0.2` tagged on `f20d843`), across four rounds in one day — Round 1 (`.qa.md` parser
 fence/preamble/bare-CR fixes), Round 2 (parser part 2: steps/`Expect:`/
 `rule:`/`{{vars}}`/secrets + golden tests on three example files), Round 3
 (rule-names made injectable, then the demo app's three pages: login,
