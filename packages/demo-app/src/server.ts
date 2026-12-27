@@ -4,6 +4,8 @@ import { getSession, readSessionId } from './session.js';
 import { handleLoginSubmit, renderLoginPage } from './pages/login.js';
 import { renderDashboardPage } from './pages/dashboard.js';
 import { handleQuoteSubmit, renderQuotePage } from './pages/quote.js';
+import { handleReviewConfirm, renderReviewPage } from './pages/review.js';
+import { renderHistoryPage } from './pages/history.js';
 
 export function createServer(): http.Server {
   return http.createServer((req, res) => {
@@ -63,6 +65,43 @@ export function createServer(): http.Server {
           res.end('Internal Server Error');
         }
       });
+      return;
+    }
+
+    if (method === 'GET' && pathname === '/review') {
+      const session = getSession(readSessionId(req.headers.cookie));
+      if (!session) {
+        res.writeHead(302, { Location: '/login' });
+        res.end();
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(renderReviewPage(session));
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/review/confirm') {
+      const sessionId = readSessionId(req.headers.cookie);
+      const session = getSession(sessionId);
+      if (sessionId === undefined || !session) {
+        res.writeHead(302, { Location: '/login' });
+        res.end();
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(handleReviewConfirm(sessionId, session));
+      return;
+    }
+
+    if (method === 'GET' && pathname === '/history') {
+      const session = getSession(readSessionId(req.headers.cookie));
+      if (!session) {
+        res.writeHead(302, { Location: '/login' });
+        res.end();
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(renderHistoryPage());
       return;
     }
 
