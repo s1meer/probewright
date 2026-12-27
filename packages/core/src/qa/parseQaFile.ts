@@ -12,7 +12,7 @@ export interface QaFile {
 
 const FRONT_MATTER_DELIMITER = '---';
 const HEADING_PREFIX = '## ';
-const FENCE_OPEN_PATTERN = /^(`+|~+)/;
+const FENCE_OPEN_PATTERN = /^(`{3,}|~{3,})/;
 
 function isFenceCloser(line: string, opener: string): boolean {
   const fenceChar = opener.charAt(0);
