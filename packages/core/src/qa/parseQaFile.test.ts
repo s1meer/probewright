@@ -1021,6 +1021,158 @@ describe('parseQaFile', () => {
       vi.unstubAllEnvs();
     }
   });
+
+  it('resolves a pure secret token in a rule arg to a secret reference', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      'secrets: [LOGIN_PASSWORD]',
+      '---',
+      '## Login',
+      '',
+      '1. Fill in the password',
+      'rule: credentials-not-logged {"password": "{{LOGIN_PASSWORD}}"}',
+      '',
+    ].join('\n');
+
+    expect(parseQaFile(input).tests[0]!.steps[0]!.rules).toEqual([
+      {
+        name: 'credentials-not-logged',
+        args: { password: { secret: 'LOGIN_PASSWORD' } },
+        line: 8,
+      },
+    ]);
+  });
+
+  it('rejects a secret token combined with other text in a rule arg', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      'secrets: [LOGIN_PASSWORD]',
+      '---',
+      '## Login',
+      '',
+      '1. Fill in the password',
+      'rule: credentials-not-logged {"password": "prefix {{LOGIN_PASSWORD}}"}',
+      '',
+    ].join('\n');
+
+    expect(() => parseQaFile(input)).toThrow(
+      'Secret "LOGIN_PASSWORD" cannot be combined with other text (line 8)',
+    );
+  });
+
+  it('rejects a secret token combined with another token in a rule arg', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      'vars:',
+      '  prefix: "x"',
+      'secrets: [LOGIN_PASSWORD]',
+      '---',
+      '## Login',
+      '',
+      '1. Fill in the password',
+      'rule: credentials-not-logged {"password": "{{prefix}}{{LOGIN_PASSWORD}}"}',
+      '',
+    ].join('\n');
+
+    expect(() => parseQaFile(input)).toThrow(
+      'Secret "LOGIN_PASSWORD" cannot be combined with other text (line 10)',
+    );
+  });
+
+  it('accepts a known secret token in step text without rewriting it', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      'secrets: [LOGIN_PASSWORD]',
+      '---',
+      '## Login',
+      '',
+      '1. Fill with {{LOGIN_PASSWORD}}',
+      '',
+    ].join('\n');
+
+    expect(parseQaFile(input).tests[0]!.steps).toEqual([
+      {
+        text: '1. Fill with {{LOGIN_PASSWORD}}',
+        line: 7,
+        expects: [],
+        rules: [],
+      },
+    ]);
+  });
+
+  it('rejects front matter secrets that is not an array', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      'secrets: LOGIN_PASSWORD',
+      '---',
+      '## Test',
+      '',
+      'Body.',
+      '',
+    ].join('\n');
+
+    expect(() => parseQaFile(input)).toThrow(
+      'Front matter "secrets" must be a list of strings',
+    );
+  });
+
+  it('rejects front matter secrets with a non-string element', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      'secrets: [LOGIN_PASSWORD, 42]',
+      '---',
+      '## Test',
+      '',
+      'Body.',
+      '',
+    ].join('\n');
+
+    expect(() => parseQaFile(input)).toThrow(
+      'Front matter "secrets" must be a list of strings',
+    );
+  });
+
+  it('rejects front matter secrets with an empty string element', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      'secrets: [""]',
+      '---',
+      '## Test',
+      '',
+      'Body.',
+      '',
+    ].join('\n');
+
+    expect(() => parseQaFile(input)).toThrow(
+      'Front matter "secrets" must be a list of strings',
+    );
+  });
+
+  it('rejects a name listed as both a var and a secret', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      'vars:',
+      '  LOGIN_PASSWORD: "x"',
+      'secrets: [LOGIN_PASSWORD]',
+      '---',
+      '## Test',
+      '',
+      'Body.',
+      '',
+    ].join('\n');
+
+    expect(() => parseQaFile(input)).toThrow(
+      '"LOGIN_PASSWORD" is listed as both a var and a secret',
+    );
+  });
 });
 
 const invalidFiles: Array<{ label: string; input: string }> = [
