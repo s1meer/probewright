@@ -31,14 +31,17 @@ describe('parseQaFile', () => {
         {
           title: 'Login works',
           body: 'Navigate to /login, fill the form, submit, see the dashboard.',
+          steps: [],
         },
         {
           title: 'Quote shows fee',
           body: 'Navigate to /quote, enter an amount, see the fee line.',
+          steps: [],
         },
         {
           title: 'Policy page loads',
           body: 'Navigate to /policy, see the policy text.',
+          steps: [],
         },
       ],
     });
@@ -68,7 +71,7 @@ describe('parseQaFile', () => {
           tags: ['a', 'b'],
         },
       },
-      tests: [{ title: 'Login works', body: 'Body.' }],
+      tests: [{ title: 'Login works', body: 'Body.', steps: [] }],
     });
   });
 
@@ -107,8 +110,9 @@ describe('parseQaFile', () => {
           '  ## Indented heading',
           '# Single hash text',
         ].join('\n'),
+        steps: [],
       },
-      { title: 'Next test', body: 'Second body.' },
+      { title: 'Next test', body: 'Second body.', steps: [] },
     ]);
   });
 
@@ -143,8 +147,9 @@ describe('parseQaFile', () => {
           '```',
           'After.',
         ].join('\n'),
+        steps: [],
       },
-      { title: 'Next test', body: 'Second body.' },
+      { title: 'Next test', body: 'Second body.', steps: [] },
     ]);
   });
 
@@ -170,8 +175,9 @@ describe('parseQaFile', () => {
       {
         title: 'Login works',
         body: ['~~~', '## Not a heading', 'tilde code', '~~~'].join('\n'),
+        steps: [],
       },
-      { title: 'Next test', body: 'Second body.' },
+      { title: 'Next test', body: 'Second body.', steps: [] },
     ]);
   });
 
@@ -222,7 +228,7 @@ describe('parseQaFile', () => {
     ].join('\n');
 
     expect(parseQaFile(input).tests).toEqual([
-      { title: 'Login works', body: 'Body.' },
+      { title: 'Login works', body: 'Body.', steps: [] },
     ]);
   });
 
@@ -248,8 +254,9 @@ describe('parseQaFile', () => {
       {
         title: 'Login works',
         body: ['````', '```', 'code', '````'].join('\n'),
+        steps: [],
       },
-      { title: 'Next test', body: 'Second body.' },
+      { title: 'Next test', body: 'Second body.', steps: [] },
     ]);
   });
 
@@ -274,8 +281,9 @@ describe('parseQaFile', () => {
       {
         title: 'Login works',
         body: ['```js', 'const x = 1;', '```'].join('\n'),
+        steps: [],
       },
-      { title: 'Next test', body: 'Second body.' },
+      { title: 'Next test', body: 'Second body.', steps: [] },
     ]);
   });
 
@@ -300,8 +308,9 @@ describe('parseQaFile', () => {
       {
         title: 'Test',
         body: ['```md', '```js', 'code', '```'].join('\n'),
+        steps: [],
       },
-      { title: 'Next test', body: 'Second body.' },
+      { title: 'Next test', body: 'Second body.', steps: [] },
     ]);
   });
 
@@ -325,8 +334,9 @@ describe('parseQaFile', () => {
       {
         title: 'Test',
         body: ['`inline` code at line start.', 'More body text.'].join('\n'),
+        steps: [],
       },
-      { title: 'Next test', body: 'Second body.' },
+      { title: 'Next test', body: 'Second body.', steps: [] },
     ]);
   });
 
@@ -350,8 +360,9 @@ describe('parseQaFile', () => {
       {
         title: 'Test',
         body: ['~approx~ value at line start.', 'More body text.'].join('\n'),
+        steps: [],
       },
-      { title: 'Next test', body: 'Second body.' },
+      { title: 'Next test', body: 'Second body.', steps: [] },
     ]);
   });
 
@@ -375,8 +386,9 @@ describe('parseQaFile', () => {
       {
         title: 'Test',
         body: ['```inline``` code span.', 'More body text.'].join('\n'),
+        steps: [],
       },
-      { title: 'Next test', body: 'Second body.' },
+      { title: 'Next test', body: 'Second body.', steps: [] },
     ]);
   });
 
@@ -401,8 +413,9 @@ describe('parseQaFile', () => {
       {
         title: 'Test',
         body: ['~~~`inline`', 'code', '~~~'].join('\n'),
+        steps: [],
       },
-      { title: 'Next test', body: 'Second body.' },
+      { title: 'Next test', body: 'Second body.', steps: [] },
     ]);
   });
 
@@ -428,7 +441,7 @@ describe('parseQaFile', () => {
     ].join('\n');
 
     expect(parseQaFile(input).tests).toEqual([
-      { title: 'Spaced title', body: '' },
+      { title: 'Spaced title', body: '', steps: [] },
     ]);
   });
 
@@ -448,8 +461,8 @@ describe('parseQaFile', () => {
     ].join('\n');
 
     expect(parseQaFile(input).tests).toEqual([
-      { title: 'Same', body: 'First.' },
-      { title: 'Same', body: 'Second.' },
+      { title: 'Same', body: 'First.', steps: [] },
+      { title: 'Same', body: 'Second.', steps: [] },
     ]);
   });
 
@@ -467,8 +480,106 @@ describe('parseQaFile', () => {
     ].join('\n');
 
     expect(parseQaFile(input).tests).toEqual([
-      { title: 'Only', body: 'before\n---\nafter' },
+      { title: 'Only', body: 'before\n---\nafter', steps: [] },
     ]);
+  });
+
+  it('extracts numbered steps with absolute line numbers accounting for front matter', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      'authorizedBy: s1meer',
+      'vars:',
+      '  username: alice@example.com',
+      '---',
+      '## Checkout',
+      '',
+      '1. Navigate to /cart',
+      '2. Fill in the coupon',
+      '3. Confirm the order',
+      '',
+    ].join('\n');
+
+    expect(parseQaFile(input).tests[0]!.steps).toEqual([
+      { text: '1. Navigate to /cart', line: 9 },
+      { text: '2. Fill in the coupon', line: 10 },
+      { text: '3. Confirm the order', line: 11 },
+    ]);
+  });
+
+  it('extracts dash steps with raw text and absolute line numbers', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '## History',
+      '',
+      '- Navigate to /history',
+      '-   Find the row',
+      '',
+    ].join('\n');
+
+    expect(parseQaFile(input).tests[0]!.steps).toEqual([
+      { text: '- Navigate to /history', line: 6 },
+      { text: '-   Find the row', line: 7 },
+    ]);
+  });
+
+  it('orders non-sequential step numbers by file position', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '## Ordering',
+      '',
+      '1. First',
+      '3. Third',
+      '2. Second',
+      '',
+    ].join('\n');
+
+    expect(parseQaFile(input).tests[0]!.steps).toEqual([
+      { text: '1. First', line: 6 },
+      { text: '3. Third', line: 7 },
+      { text: '2. Second', line: 8 },
+    ]);
+  });
+
+  it('ignores step-like lines inside a fenced code block', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '## Fenced',
+      '',
+      '```',
+      '1. Not a step',
+      '- Also not a step',
+      '```',
+      '',
+    ].join('\n');
+
+    expect(parseQaFile(input).tests[0]!.steps).toEqual([]);
+  });
+
+  it('does not treat step lookalikes as steps', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '## Lookalikes',
+      '',
+      '1) Parenthesized number',
+      '* Star bullet',
+      '+ Plus bullet',
+      '  1. Indented number',
+      '  - Indented dash',
+      '1.',
+      '- ',
+      '',
+    ].join('\n');
+
+    expect(parseQaFile(input).tests[0]!.steps).toEqual([]);
   });
 });
 
