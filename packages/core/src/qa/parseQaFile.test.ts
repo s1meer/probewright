@@ -6,8 +6,6 @@ const threeTestsFile = [
   'baseUrl: https://app.example.com',
   'authorizedBy: s1meer',
   '---',
-  'Preamble text before any heading is ignored.',
-  '',
   '## Login works',
   '',
   'Navigate to /login, fill the form, submit, see the dashboard.',
@@ -114,10 +112,295 @@ describe('parseQaFile', () => {
     ]);
   });
 
+  it('does not split tests on ## lines inside backtick fenced code blocks', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '## Login works',
+      '',
+      'Before.',
+      '```',
+      '## Not a heading',
+      'code line',
+      '```',
+      'After.',
+      '',
+      '## Next test',
+      '',
+      'Second body.',
+      '',
+    ].join('\n');
+
+    expect(parseQaFile(input).tests).toEqual([
+      {
+        title: 'Login works',
+        body: [
+          'Before.',
+          '```',
+          '## Not a heading',
+          'code line',
+          '```',
+          'After.',
+        ].join('\n'),
+      },
+      { title: 'Next test', body: 'Second body.' },
+    ]);
+  });
+
+  it('does not split tests on ## lines inside tilde fenced code blocks', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '## Login works',
+      '',
+      '~~~',
+      '## Not a heading',
+      'tilde code',
+      '~~~',
+      '',
+      '## Next test',
+      '',
+      'Second body.',
+      '',
+    ].join('\n');
+
+    expect(parseQaFile(input).tests).toEqual([
+      {
+        title: 'Login works',
+        body: ['~~~', '## Not a heading', 'tilde code', '~~~'].join('\n'),
+      },
+      { title: 'Next test', body: 'Second body.' },
+    ]);
+  });
+
+  it('rejects non-blank text before the first ## heading', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      'Stray prose before the first heading.',
+      '',
+      '## Login works',
+      '',
+      'Body.',
+      '',
+    ].join('\n');
+
+    expect(() => parseQaFile(input)).toThrow(
+      'Unexpected text before the first ## heading',
+    );
+  });
+
+  it('allows blank lines between front matter and the first ## heading', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '',
+      '',
+      '## Login works',
+      '',
+      'Body.',
+      '',
+    ].join('\n');
+
+    expect(parseQaFile(input).tests).toEqual([
+      { title: 'Login works', body: 'Body.' },
+    ]);
+  });
+
+  it('does not close a longer fence on a shorter backtick line', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '## Login works',
+      '',
+      '````',
+      '```',
+      'code',
+      '````',
+      '',
+      '## Next test',
+      '',
+      'Second body.',
+      '',
+    ].join('\n');
+
+    expect(parseQaFile(input).tests).toEqual([
+      {
+        title: 'Login works',
+        body: ['````', '```', 'code', '````'].join('\n'),
+      },
+      { title: 'Next test', body: 'Second body.' },
+    ]);
+  });
+
+  it('closes a fence opened with an info string on a bare marker line', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '## Login works',
+      '',
+      '```js',
+      'const x = 1;',
+      '```',
+      '',
+      '## Next test',
+      '',
+      'Second body.',
+      '',
+    ].join('\n');
+
+    expect(parseQaFile(input).tests).toEqual([
+      {
+        title: 'Login works',
+        body: ['```js', 'const x = 1;', '```'].join('\n'),
+      },
+      { title: 'Next test', body: 'Second body.' },
+    ]);
+  });
+
+  it('does not let an info-string line close an outer fence', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '## Test',
+      '',
+      '```md',
+      '```js',
+      'code',
+      '```',
+      '## Next test',
+      '',
+      'Second body.',
+      '',
+    ].join('\n');
+
+    expect(parseQaFile(input).tests).toEqual([
+      {
+        title: 'Test',
+        body: ['```md', '```js', 'code', '```'].join('\n'),
+      },
+      { title: 'Next test', body: 'Second body.' },
+    ]);
+  });
+
+  it('does not treat a single leading backtick as a fence opener', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '## Test',
+      '',
+      '`inline` code at line start.',
+      'More body text.',
+      '',
+      '## Next test',
+      '',
+      'Second body.',
+      '',
+    ].join('\n');
+
+    expect(parseQaFile(input).tests).toEqual([
+      {
+        title: 'Test',
+        body: ['`inline` code at line start.', 'More body text.'].join('\n'),
+      },
+      { title: 'Next test', body: 'Second body.' },
+    ]);
+  });
+
+  it('does not treat a single leading tilde as a fence opener', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '## Test',
+      '',
+      '~approx~ value at line start.',
+      'More body text.',
+      '',
+      '## Next test',
+      '',
+      'Second body.',
+      '',
+    ].join('\n');
+
+    expect(parseQaFile(input).tests).toEqual([
+      {
+        title: 'Test',
+        body: ['~approx~ value at line start.', 'More body text.'].join('\n'),
+      },
+      { title: 'Next test', body: 'Second body.' },
+    ]);
+  });
+
+  it('does not treat a backtick line with a trailing backtick run as a fence opener', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '## Test',
+      '',
+      '```inline``` code span.',
+      'More body text.',
+      '',
+      '## Next test',
+      '',
+      'Second body.',
+      '',
+    ].join('\n');
+
+    expect(parseQaFile(input).tests).toEqual([
+      {
+        title: 'Test',
+        body: ['```inline``` code span.', 'More body text.'].join('\n'),
+      },
+      { title: 'Next test', body: 'Second body.' },
+    ]);
+  });
+
+  it('allows backticks in a tilde fence info string', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '## Test',
+      '',
+      '~~~`inline`',
+      'code',
+      '~~~',
+      '',
+      '## Next test',
+      '',
+      'Second body.',
+      '',
+    ].join('\n');
+
+    expect(parseQaFile(input).tests).toEqual([
+      {
+        title: 'Test',
+        body: ['~~~`inline`', 'code', '~~~'].join('\n'),
+      },
+      { title: 'Next test', body: 'Second body.' },
+    ]);
+  });
+
   it('handles CRLF line endings the same as LF', () => {
     expect(parseQaFile(threeTestsFile.replace(/\n/g, '\r\n'))).toEqual(
       parseQaFile(threeTestsFile),
     );
+  });
+
+  it('handles bare CR line endings the same as LF', () => {
+    const bareCrInput = threeTestsFile.replace(/\n/g, '\r');
+    expect(bareCrInput).not.toContain('\n');
+    expect(parseQaFile(bareCrInput)).toEqual(parseQaFile(threeTestsFile));
   });
 
   it('trims heading titles and allows an empty final body', () => {

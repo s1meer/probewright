@@ -12,6 +12,28 @@ export interface QaFile {
 
 const FRONT_MATTER_DELIMITER = '---';
 const HEADING_PREFIX = '## ';
+const FENCE_OPEN_PATTERN = /^(`{3,}|~{3,})/;
+
+function isFenceCloser(line: string, opener: string): boolean {
+  const fenceChar = opener.charAt(0);
+  return (
+    line.length >= opener.length &&
+    line.charAt(0) === fenceChar &&
+    line === fenceChar.repeat(line.length)
+  );
+}
+
+function matchFenceOpener(trimmed: string): string | null {
+  const match = FENCE_OPEN_PATTERN.exec(trimmed);
+  if (match === null) {
+    return null;
+  }
+  const marker = match[0];
+  if (marker.charAt(0) === '`' && trimmed.slice(marker.length).includes('`')) {
+    return null;
+  }
+  return marker;
+}
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return (
@@ -53,7 +75,20 @@ function parseFrontMatter(lines: string[]): {
 
 function parseTests(bodyLines: string[]): QaTest[] {
   const headings: Array<{ title: string; offset: number }> = [];
+  let openFence: string | null = null;
   for (const [offset, line] of bodyLines.entries()) {
+    const trimmed = line.trim();
+    if (openFence !== null) {
+      if (isFenceCloser(trimmed, openFence)) {
+        openFence = null;
+      }
+      continue;
+    }
+    const fence = matchFenceOpener(trimmed);
+    if (fence !== null) {
+      openFence = fence;
+      continue;
+    }
     if (line.startsWith(HEADING_PREFIX)) {
       headings.push({
         title: line.slice(HEADING_PREFIX.length).trim(),
@@ -77,9 +112,25 @@ function parseTests(bodyLines: string[]): QaTest[] {
   });
 }
 
+function assertNoPreamble(bodyLines: string[]): void {
+  const firstHeadingIndex = bodyLines.findIndex((line) =>
+    line.startsWith(HEADING_PREFIX),
+  );
+  if (firstHeadingIndex === -1) {
+    return;
+  }
+
+  const preamble = bodyLines.slice(0, firstHeadingIndex);
+  if (preamble.some((line) => line.trim() !== '')) {
+    throw new Error('Unexpected text before the first ## heading');
+  }
+}
+
 export function parseQaFile(input: string): QaFile {
-  const lines = input.replace(/\r\n/g, '\n').split('\n');
+  const lines = input.replace(/\r\n?/g, '\n').split('\n');
   const { frontMatter, bodyStart } = parseFrontMatter(lines);
-  const tests = parseTests(lines.slice(bodyStart));
+  const bodyLines = lines.slice(bodyStart);
+  assertNoPreamble(bodyLines);
+  const tests = parseTests(bodyLines);
   return { frontMatter, tests };
 }
