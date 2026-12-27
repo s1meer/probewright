@@ -1,0 +1,42 @@
+import * as http from 'node:http';
+import { URL } from 'node:url';
+import { getSession, readSessionId } from './session.js';
+import { handleLoginSubmit, renderLoginPage } from './pages/login.js';
+import { renderDashboardPage } from './pages/dashboard.js';
+
+export function createServer(): http.Server {
+  return http.createServer((req, res) => {
+    const method = req.method ?? 'GET';
+    const { pathname } = new URL(req.url ?? '/', 'http://127.0.0.1');
+
+    if (method === 'GET' && pathname === '/login') {
+      renderLoginPage(res);
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/login') {
+      handleLoginSubmit(req, res).catch(() => {
+        if (!res.headersSent) {
+          res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+          res.end('Internal Server Error');
+        }
+      });
+      return;
+    }
+
+    if (method === 'GET' && pathname === '/dashboard') {
+      const session = getSession(readSessionId(req.headers.cookie));
+      if (!session) {
+        res.writeHead(302, { Location: '/login' });
+        res.end();
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(renderDashboardPage(session));
+      return;
+    }
+
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Not Found');
+  });
+}

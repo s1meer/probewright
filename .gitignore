@@ -6,3 +6,5 @@ dist/
 coverage/
 .vite/
 review/
+.env
+.env.local
