@@ -1173,6 +1173,52 @@ describe('parseQaFile', () => {
       '"LOGIN_PASSWORD" is listed as both a var and a secret',
     );
   });
+
+  it('does not leak fence state from front-matter YAML into the body', () => {
+    const input = [
+      '---',
+      'notes: |',
+      '  ```',
+      '---',
+      '## Test',
+      '',
+      '1. Do something',
+      '',
+    ].join('\n');
+
+    expect(parseQaFile(input).tests).toEqual([
+      {
+        title: 'Test',
+        body: '1. Do something',
+        steps: [
+          {
+            text: '1. Do something',
+            line: 7,
+            expects: [],
+            rules: [],
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('still reports genuine preamble text after a front-matter fence-like line', () => {
+    const input = [
+      '---',
+      'notes: |',
+      '  ```',
+      '---',
+      'Stray prose',
+      '## Test',
+      '',
+      '1. Do something',
+      '',
+    ].join('\n');
+
+    expect(() => parseQaFile(input)).toThrow(
+      'Unexpected text before the first ## heading',
+    );
+  });
 });
 
 const invalidFiles: Array<{ label: string; input: string }> = [
