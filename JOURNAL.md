@@ -190,6 +190,84 @@ in this worktree.
 Review+history, one merge each), per the user's order for the rest of
 today.
 
+### Later: Round 3 commit 0 — make `KNOWN_RULE_NAMES` injectable
+
+Small, routine — no Reviewer. Closed the editorial-call open item from
+Day 3 proper: `KNOWN_RULE_NAMES` is no longer a hardcoded module constant.
+`parseQaFile(input, options)` now takes `options.knownRuleNames?:
+ReadonlySet<string>`, defaulting to an empty set — no divergence from the
+Reviewer's original research recommendation anymore. The three names
+(`fee-matches`/`credentials-not-logged`/`history-shows-entry`) moved to
+`packages/core/src/qa/ruleNames.fixture.ts` (`TEST_KNOWN_RULE_NAMES`),
+used only by `parseQaFile.test.ts`/`parseQaFile.golden.test.ts`, excluded
+from coverage thresholds as test-only data.
+
+**Commits:** `9c76e23` test-first (bare `parseQaFile` now rejects
+`fee-matches` with no options), `645a59d` the change, `08ac6aa` handoff.
+Merge `8410f3b`, plus `63f8a4f` (STATE.md update).
+
+**Tests:** 186 passed, 9 files, 100% coverage including `src/qa/**`.
+
+### Later: Round 3 commit 1 — demo app: login page + session
+
+Risky (auth commit) — Reviewer on throughout: pre-build research
+(`handoff/2026-12-27-research-4.md`) sanity-checked the Orchestrator's
+draft task before the Implementer started, then a post-build review
+after.
+
+**Research caught one real build blocker before any code was written:**
+`tsconfig.base.json` sets `"types": []"`, so demo-app code using
+`process`/`Buffer` as bare globals (not module imports) would fail to
+typecheck. Fixed in the task doc itself (and then the code) by importing
+them explicitly from their `node:` specifiers as namespace imports
+(`import * as process from 'node:process'`, etc. — plain default imports
+also don't work here since `esModuleInterop` is `false`). Research also
+produced several adopted refinements folded into the task before build:
+treat the password env var as unset when falsy (not just `=== undefined`
+— an empty string must count as missing too); parse the session cookie by
+exact-prefix-matching `session=` per `; `-split pair, not a naive global
+`=` split; never echo the submitted email back into the login form on
+failure (only the password was explicitly called out before); cap the
+POST body read at 64 KiB with a `413` on overflow; never put a
+password-shaped string literal in any test file, generate one at runtime
+instead; fix a misleading `.env.example` comment (nothing here actually
+loads `.env` files).
+
+**Built:** `@probewright/demo-app` — a plain Node `http` server, zero new
+runtime dependencies, binding `127.0.0.1` only. One seeded user
+(`alice@example.com`); `checkCredentials` compares the password to
+`DEMO_LOGIN_PASSWORD` with `crypto.timingSafeEqual` after a length check.
+Session cookie `HttpOnly; Path=/; SameSite=Lax`, deliberately no `Secure`
+(plain HTTP). `GET`/`POST /login`, `GET /dashboard` (redirects to
+`/login` without a valid session). `src/start.ts` is the real run entry
+point and refuses to start at all — no `.listen()` call — if the password
+env var is missing or empty. 19 tests (`auth.test.ts`, `session.test.ts`,
+a real-server integration suite in `server.test.ts` using `node:http`'s
+`http.request` directly rather than `fetch`), all green, core's 186 tests
+and 100% coverage unaffected. Verified live outside the test suite too:
+built the package, started the real server, confirmed via `lsof` it
+listens on `127.0.0.1` only, curled `/login`, confirmed `start.js` exits 1
+with `DEMO_LOGIN_PASSWORD is not set` when the env var is absent.
+
+**Post-build review** confirmed every adopted research finding actually
+landed correctly in the code (not just that tests happened to pass for
+unrelated reasons) and independently verified the namespace-import fix
+both typechecks and is genuinely reachable at runtime. Three fresh,
+explicitly non-blocking notes logged in `STATE.md` as open items (an
+unguarded `new URL()` call that could throw on a pathological request
+target; `PORT=''` parsing to `0`; an unnecessary `"DOM"` lib addition).
+**Verdict: merge** on the first post-build pass — no fix round needed,
+unlike this morning's fence-parsing work.
+
+**Commits:** `cb05be8` (package + login + session + tests), `a33dcdb`
+(handoff). Merge `bc6a437`, plus this journal/state update.
+
+**Tests:** 186 passed in `@probewright/core` (unchanged, 100% coverage) +
+19 passed in `@probewright/demo-app` (not held to 100%).
+
+**Next:** Week 2, Day 5 — the demo app's quote page, deterministic fee
+math, unit tests for the fee calculation. Routine, no Reviewer.
+
 ## 2026-12-26
 
 All of Week 1 landed today — a week ahead of the Fri Jan 1 target — plus the

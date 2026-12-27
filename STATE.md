@@ -14,14 +14,20 @@ OpenCode's account-wide free-usage cap, which had blocked both helpers
 partway through Day 2, had reset by today — confirmed with a trivial probe
 prompt to the Reviewer model before starting. No model switch was needed.
 
-Also today: Round 3 commit 0 — `KNOWN_RULE_NAMES` made injectable via
-`parseQaFile`'s new `knownRuleNames` option, public default now empty (see
-below; resolves the editorial-call open item from Day 3 proper).
+Also today: Round 3 (Week 2, Days 4–6 — the local demo app). Commit 0:
+`KNOWN_RULE_NAMES` made injectable via `parseQaFile`'s new
+`knownRuleNames` option, public default now empty (resolves the
+editorial-call open item from Day 3 proper). Commit 1 (Day 4): the demo
+app's login page + session, Reviewer on (explicit — the auth commit),
+research before build and a post-build review, `Verdict: merge`.
 
-Last commit: merge of Round 3 commit 0 (`day/2026-12-27-rule-names-injectable`).
+Last commit: merge of Round 3 commit 1 — demo app login/session
+(`day/2026-12-27-demo-app-login`, merge commit `bc6a437`).
 
-Tests: 186 passed, 9 files, 100% coverage overall (`pnpm test:coverage`),
-including `src/qa/**`.
+Tests: 186 passed in `@probewright/core` (9 files, 100% coverage via
+`pnpm test:coverage`, unaffected by the new package) + 19 passed in the
+new `@probewright/demo-app` (not held to 100% — currently ~89%, by
+design).
 
 Team: Claude Code (Orchestrator, merges/pushes) + two OpenCode instances via
 `hc` — Implementer in `../probewright-build` (default model, broader
@@ -56,8 +62,30 @@ annotation to the body only). Summary:
   demo-app flow) with golden tests asserting their exact parsed structure
   by hand.
 
+New package `@probewright/demo-app` (`packages/demo-app`): plain Node
+`http` server, no framework, no new runtime dependencies. Binds
+`127.0.0.1` only. One seeded user (`alice@example.com`), password from
+`DEMO_LOGIN_PASSWORD` (never hardcoded/logged/echoed; empty-string also
+treated as unset). `checkCredentials` uses `crypto.timingSafeEqual`;
+session cookie is `HttpOnly; Path=/; SameSite=Lax`, no `Secure` (plain
+HTTP, deliberate). `GET/POST /login`, `GET /dashboard` (session-gated,
+redirects to `/login` otherwise). POST bodies capped at 64 KiB → `413`.
+`src/start.ts` is the real run entry point and refuses to start at all if
+the password env var is missing — `node:` built-ins are imported as
+namespaces (`import * as process from 'node:process'`, etc.), not default
+imports, because `tsconfig.base.json` has `esModuleInterop: false`.
+
 Open items:
 
+- Three minor, explicitly non-blocking notes from the login commit's
+  post-build review (all in `packages/demo-app`, all fine to leave as-is
+  for a loopback-only demo): `server.ts`'s `new URL(req.url ?? '/', ...)`
+  is unguarded and could throw on a pathological request target (cheap
+  `try/catch` → `400` if ever hardened); `start.ts`'s
+  `Number(process.env.PORT ?? 4300)` turns `PORT=''` into `0` (random
+  port) and a non-numeric value into `NaN`; `packages/demo-app/tsconfig.json`
+  adds `"DOM"` to `lib` unnecessarily (nothing in the package uses DOM
+  symbols, only `node:url`'s own types).
 - Step-budget wiring (`config.budgets.maxStepsPerRun`/`maxActionsPerBatch` →
   an actual gate call) belongs to the runner, which doesn't exist yet —
   Week 3, not a gap today.
@@ -102,9 +130,10 @@ Resolved today (no longer open items):
   Week 5 ("CLI and fintech rules") builds the real registry and passes its
   own set via this option — nothing to migrate away from.
 
-Next: Week 2, Days 4–6 — the local demo app (login+session, then quote with
-deterministic fee math, then review+history), one merge per page, Reviewer
-on for the login/auth commit only.
+Next: Week 2, Day 5 — the demo app's quote page, deterministic fee math
+(amount × 2.5%, matching `examples/quote.qa.md`'s `amount: "100"` →
+`expectedFee: "2.50"`), unit tests for the fee calculation. Routine, no
+Reviewer. Then Day 6: review + history page.
 
 See `PLAN.md` for the full 10-week schedule, `AGENTS.md` for the team setup,
 and `JOURNAL.md` for the day's detail.
