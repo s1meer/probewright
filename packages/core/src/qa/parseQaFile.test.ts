@@ -6,8 +6,6 @@ const threeTestsFile = [
   'baseUrl: https://app.example.com',
   'authorizedBy: s1meer',
   '---',
-  'Preamble text before any heading is ignored.',
-  '',
   '## Login works',
   '',
   'Navigate to /login, fill the form, submit, see the dashboard.',
@@ -174,6 +172,42 @@ describe('parseQaFile', () => {
         body: ['~~~', '## Not a heading', 'tilde code', '~~~'].join('\n'),
       },
       { title: 'Next test', body: 'Second body.' },
+    ]);
+  });
+
+  it('rejects non-blank text before the first ## heading', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      'Stray prose before the first heading.',
+      '',
+      '## Login works',
+      '',
+      'Body.',
+      '',
+    ].join('\n');
+
+    expect(() => parseQaFile(input)).toThrow(
+      'Unexpected text before the first ## heading',
+    );
+  });
+
+  it('allows blank lines between front matter and the first ## heading', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '',
+      '',
+      '## Login works',
+      '',
+      'Body.',
+      '',
+    ].join('\n');
+
+    expect(parseQaFile(input).tests).toEqual([
+      { title: 'Login works', body: 'Body.' },
     ]);
   });
 
