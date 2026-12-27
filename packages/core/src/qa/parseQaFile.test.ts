@@ -290,6 +290,56 @@ describe('parseQaFile', () => {
     ]);
   });
 
+  it('does not treat a single leading backtick as a fence opener', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '## Test',
+      '',
+      '`inline` code at line start.',
+      'More body text.',
+      '',
+      '## Next test',
+      '',
+      'Second body.',
+      '',
+    ].join('\n');
+
+    expect(parseQaFile(input).tests).toEqual([
+      {
+        title: 'Test',
+        body: ['`inline` code at line start.', 'More body text.'].join('\n'),
+      },
+      { title: 'Next test', body: 'Second body.' },
+    ]);
+  });
+
+  it('does not treat a single leading tilde as a fence opener', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '## Test',
+      '',
+      '~approx~ value at line start.',
+      'More body text.',
+      '',
+      '## Next test',
+      '',
+      'Second body.',
+      '',
+    ].join('\n');
+
+    expect(parseQaFile(input).tests).toEqual([
+      {
+        title: 'Test',
+        body: ['~approx~ value at line start.', 'More body text.'].join('\n'),
+      },
+      { title: 'Next test', body: 'Second body.' },
+    ]);
+  });
+
   it('handles CRLF line endings the same as LF', () => {
     expect(parseQaFile(threeTestsFile.replace(/\n/g, '\r\n'))).toEqual(
       parseQaFile(threeTestsFile),
