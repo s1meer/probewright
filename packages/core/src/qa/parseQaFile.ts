@@ -82,7 +82,7 @@ function matchFenceOpener(trimmed: string): string | null {
   return marker;
 }
 
-function annotateLines(lines: string[]): QaLine[] {
+function annotateLines(lines: string[], startLine: number): QaLine[] {
   const annotated: QaLine[] = [];
   let openFence: string | null = null;
   for (const [index, text] of lines.entries()) {
@@ -100,7 +100,7 @@ function annotateLines(lines: string[]): QaLine[] {
         openFence = fence;
       }
     }
-    annotated.push({ text, line: index + 1, inFence });
+    annotated.push({ text, line: startLine + index, inFence });
   }
   return annotated;
 }
@@ -374,7 +374,7 @@ export function parseQaFile(input: string): QaFile {
   const vars = parseVars(frontMatter);
   const secrets = parseSecrets(frontMatter);
   assertNoVarSecretOverlap(vars, secrets);
-  const bodyLines = annotateLines(lines).slice(bodyStart);
+  const bodyLines = annotateLines(lines.slice(bodyStart), bodyStart + 1);
   assertNoPreamble(bodyLines);
   const tests = parseTests(bodyLines, vars, secrets);
   return { frontMatter, tests };
