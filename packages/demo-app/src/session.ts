@@ -27,6 +27,12 @@ export function setPendingQuote(
   session.pendingQuote = quote;
 }
 
+export function clearPendingQuote(id: string): void {
+  const session = sessions.get(id);
+  if (session === undefined) return;
+  session.pendingQuote = undefined;
+}
+
 export function readSessionId(
   cookieHeader: string | undefined,
 ): string | undefined {

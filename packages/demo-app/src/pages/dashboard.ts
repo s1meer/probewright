@@ -12,6 +12,7 @@ export function renderDashboardPage(session: Session): string {
     <h1>Dashboard</h1>
     <p id="welcome-banner">Welcome, ${session.email}</p>
     <a href="/quote" id="quote-link">Get a quote</a>
+    <a href="/history" id="history-link">View history</a>
   </main>
 </body>
 </html>

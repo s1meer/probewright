@@ -8,10 +8,10 @@ const MAX_BODY_BYTES = 64 * 1024;
 
 function quotePageHtml(session: Session, showError: boolean): string {
   const fee = session.pendingQuote;
-  const feeLine =
+  const resultLine =
     fee === undefined
       ? ''
-      : `    <p id="fee-line">Fee: $${fee.fee.toFixed(2)}</p>\n`;
+      : `    <p id="fee-line">Fee: $${fee.fee.toFixed(2)}</p>\n    <a href="/review" id="review-link">Continue to review</a>\n`;
   const error = showError
     ? '    <p id="quote-error">Enter a valid amount.</p>\n'
     : '';
@@ -24,7 +24,7 @@ function quotePageHtml(session: Session, showError: boolean): string {
 <body>
   <main>
     <h1>Get a quote</h1>
-${feeLine}${error}    <form method="post" action="/quote">
+${resultLine}${error}    <form method="post" action="/quote">
       <label for="amount">Amount</label>
       <input type="text" name="amount" id="amount" />
       <button type="submit" id="calculate-button">Calculate</button>

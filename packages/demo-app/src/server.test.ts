@@ -131,6 +131,9 @@ describe('demo app server', () => {
     expect(dashboard.body).toContain(
       '<a href="/quote" id="quote-link">Get a quote</a>',
     );
+    expect(dashboard.body).toContain(
+      '<a href="/history" id="history-link">View history</a>',
+    );
     expect(dashboard.body).toContain('Dashboard');
   });
 
@@ -223,6 +226,9 @@ describe('demo app server', () => {
     });
     expect(post.status).toBe(200);
     expect(post.body).toContain('<p id="fee-line">Fee: $2.50</p>');
+    expect(post.body).toContain(
+      '<a href="/review" id="review-link">Continue to review</a>',
+    );
     expect(post.body).not.toContain('quote-error');
 
     const revisit = await request(port, 'GET', '/quote', {
@@ -251,6 +257,93 @@ describe('demo app server', () => {
       expect(res.body).not.toContain(raw);
       expect(res.body).not.toContain('value=');
     }
+  });
+
+  it('redirects to /login when review and history routes have no session or a bogus cookie', async () => {
+    for (const [method, path] of [
+      ['GET', '/review'],
+      ['POST', '/review/confirm'],
+      ['GET', '/history'],
+    ] as const) {
+      const noCookie = await request(port, method, path);
+      expect(noCookie.status).toBe(302);
+      expect(noCookie.headers.location).toBe('/login');
+      const bogus = await request(port, method, path, {
+        cookie: 'session=bogus',
+      });
+      expect(bogus.status).toBe(302);
+      expect(bogus.headers.location).toBe('/login');
+    }
+  });
+
+  it('shows nothing to review and an empty history before any quote is confirmed', async () => {
+    const login = await request(port, 'POST', '/login', {
+      body: formBody(SEEDED_USER_EMAIL, testPassword),
+    });
+    const sessionId = sessionIdFrom(login.headers['set-cookie']?.[0]);
+
+    const review = await request(port, 'GET', '/review', {
+      cookie: `session=${sessionId}`,
+    });
+    expect(review.status).toBe(200);
+    expect(review.body).toContain('Nothing to review yet.');
+    expect(review.body).toContain(
+      '<a href="/quote" id="quote-link">Get a quote</a>',
+    );
+    expect(review.body).not.toContain('confirm-button');
+
+    const history = await request(port, 'GET', '/history', {
+      cookie: `session=${sessionId}`,
+    });
+    expect(history.status).toBe(200);
+    expect(history.body).toContain('<table>');
+    expect(history.body).toContain('<tbody>');
+    expect(history.body).not.toContain('data-quote-id');
+  });
+
+  it('confirms a pending quote, clears it, and lists it in history', async () => {
+    const login = await request(port, 'POST', '/login', {
+      body: formBody(SEEDED_USER_EMAIL, testPassword),
+    });
+    const sessionId = sessionIdFrom(login.headers['set-cookie']?.[0]);
+    const cookie = `session=${sessionId}`;
+
+    await request(port, 'POST', '/quote', {
+      cookie,
+      body: new URLSearchParams({ amount: '100' }).toString(),
+    });
+
+    const review = await request(port, 'GET', '/review', { cookie });
+    expect(review.status).toBe(200);
+    expect(review.body).toContain(
+      '<p id="quote-summary">Amount: $100.00 — Fee: $2.50</p>',
+    );
+    expect(review.body).toContain(
+      '<form method="post" action="/review/confirm"><button type="submit" id="confirm-button">Confirm</button></form>',
+    );
+
+    const confirm = await request(port, 'POST', '/review/confirm', { cookie });
+    expect(confirm.status).toBe(200);
+    expect(confirm.body).toContain(
+      '<p id="confirmation-message">Quote confirmed (Q-1001).</p>',
+    );
+
+    const revisit = await request(port, 'GET', '/review', { cookie });
+    expect(revisit.status).toBe(200);
+    expect(revisit.body).toContain('Nothing to review yet.');
+    expect(revisit.body).not.toContain('confirm-button');
+
+    const stale = await request(port, 'POST', '/review/confirm', { cookie });
+    expect(stale.status).toBe(200);
+    expect(stale.body).toContain('Nothing to review yet.');
+    expect(stale.body).not.toContain('confirmation-message');
+
+    const history = await request(port, 'GET', '/history', { cookie });
+    expect(history.status).toBe(200);
+    expect(history.body).toContain(
+      '<tr data-quote-id="Q-1001"><td>Q-1001</td><td>confirmed</td></tr>',
+    );
+    expect(history.body.match(/data-quote-id/g)).toHaveLength(1);
   });
 
   it('returns 404 for unknown routes', async () => {

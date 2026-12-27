@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  clearPendingQuote,
   createSession,
   getSession,
   readSessionId,
@@ -28,6 +29,15 @@ describe('session', () => {
     expect(() =>
       setPendingQuote('unknown-session', { amount: 1, fee: 0.03 }),
     ).not.toThrow();
+    expect(getSession('unknown-session')).toBeUndefined();
+  });
+
+  it('clears a pending quote from an existing session and ignores unknown ids', () => {
+    const id = createSession('clear@example.com');
+    setPendingQuote(id, { amount: 100, fee: 2.5 });
+    clearPendingQuote(id);
+    expect(getSession(id)?.pendingQuote).toBeUndefined();
+    expect(() => clearPendingQuote('unknown-session')).not.toThrow();
     expect(getSession('unknown-session')).toBeUndefined();
   });
 
