@@ -23,6 +23,18 @@ function isFenceCloser(line: string, opener: string): boolean {
   );
 }
 
+function matchFenceOpener(trimmed: string): string | null {
+  const match = FENCE_OPEN_PATTERN.exec(trimmed);
+  if (match === null) {
+    return null;
+  }
+  const marker = match[0];
+  if (marker.charAt(0) === '`' && trimmed.slice(marker.length).includes('`')) {
+    return null;
+  }
+  return marker;
+}
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return (
     typeof value === 'object' &&
@@ -72,9 +84,9 @@ function parseTests(bodyLines: string[]): QaTest[] {
       }
       continue;
     }
-    const fenceMatch = FENCE_OPEN_PATTERN.exec(trimmed);
-    if (fenceMatch !== null) {
-      openFence = fenceMatch[0];
+    const fence = matchFenceOpener(trimmed);
+    if (fence !== null) {
+      openFence = fence;
       continue;
     }
     if (line.startsWith(HEADING_PREFIX)) {
