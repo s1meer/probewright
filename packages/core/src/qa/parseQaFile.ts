@@ -106,7 +106,7 @@ function assertNoPreamble(bodyLines: string[]): void {
 }
 
 export function parseQaFile(input: string): QaFile {
-  const lines = input.replace(/\r\n/g, '\n').split('\n');
+  const lines = input.replace(/\r\n?/g, '\n').split('\n');
   const { frontMatter, bodyStart } = parseFrontMatter(lines);
   const bodyLines = lines.slice(bodyStart);
   assertNoPreamble(bodyLines);
