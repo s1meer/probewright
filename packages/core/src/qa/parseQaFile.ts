@@ -12,6 +12,7 @@ export interface QaFile {
 
 const FRONT_MATTER_DELIMITER = '---';
 const HEADING_PREFIX = '## ';
+const FENCE_MARKERS = ['```', '~~~'] as const;
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return (
@@ -53,7 +54,20 @@ function parseFrontMatter(lines: string[]): {
 
 function parseTests(bodyLines: string[]): QaTest[] {
   const headings: Array<{ title: string; offset: number }> = [];
+  let openFence: string | null = null;
   for (const [offset, line] of bodyLines.entries()) {
+    const trimmed = line.trim();
+    if (openFence !== null) {
+      if (trimmed.startsWith(openFence)) {
+        openFence = null;
+      }
+      continue;
+    }
+    const fence = FENCE_MARKERS.find((marker) => trimmed.startsWith(marker));
+    if (fence !== undefined) {
+      openFence = fence;
+      continue;
+    }
     if (line.startsWith(HEADING_PREFIX)) {
       headings.push({
         title: line.slice(HEADING_PREFIX.length).trim(),
