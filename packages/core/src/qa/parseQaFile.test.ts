@@ -114,6 +114,69 @@ describe('parseQaFile', () => {
     ]);
   });
 
+  it('does not split tests on ## lines inside backtick fenced code blocks', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '## Login works',
+      '',
+      'Before.',
+      '```',
+      '## Not a heading',
+      'code line',
+      '```',
+      'After.',
+      '',
+      '## Next test',
+      '',
+      'Second body.',
+      '',
+    ].join('\n');
+
+    expect(parseQaFile(input).tests).toEqual([
+      {
+        title: 'Login works',
+        body: [
+          'Before.',
+          '```',
+          '## Not a heading',
+          'code line',
+          '```',
+          'After.',
+        ].join('\n'),
+      },
+      { title: 'Next test', body: 'Second body.' },
+    ]);
+  });
+
+  it('does not split tests on ## lines inside tilde fenced code blocks', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '## Login works',
+      '',
+      '~~~',
+      '## Not a heading',
+      'tilde code',
+      '~~~',
+      '',
+      '## Next test',
+      '',
+      'Second body.',
+      '',
+    ].join('\n');
+
+    expect(parseQaFile(input).tests).toEqual([
+      {
+        title: 'Login works',
+        body: ['~~~', '## Not a heading', 'tilde code', '~~~'].join('\n'),
+      },
+      { title: 'Next test', body: 'Second body.' },
+    ]);
+  });
+
   it('handles CRLF line endings the same as LF', () => {
     expect(parseQaFile(threeTestsFile.replace(/\n/g, '\r\n'))).toEqual(
       parseQaFile(threeTestsFile),
