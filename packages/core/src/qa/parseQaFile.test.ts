@@ -501,9 +501,9 @@ describe('parseQaFile', () => {
     ].join('\n');
 
     expect(parseQaFile(input).tests[0]!.steps).toEqual([
-      { text: '1. Navigate to /cart', line: 9, expects: [] },
-      { text: '2. Fill in the coupon', line: 10, expects: [] },
-      { text: '3. Confirm the order', line: 11, expects: [] },
+      { text: '1. Navigate to /cart', line: 9, expects: [], rules: [] },
+      { text: '2. Fill in the coupon', line: 10, expects: [], rules: [] },
+      { text: '3. Confirm the order', line: 11, expects: [], rules: [] },
     ]);
   });
 
@@ -520,8 +520,8 @@ describe('parseQaFile', () => {
     ].join('\n');
 
     expect(parseQaFile(input).tests[0]!.steps).toEqual([
-      { text: '- Navigate to /history', line: 6, expects: [] },
-      { text: '-   Find the row', line: 7, expects: [] },
+      { text: '- Navigate to /history', line: 6, expects: [], rules: [] },
+      { text: '-   Find the row', line: 7, expects: [], rules: [] },
     ]);
   });
 
@@ -539,9 +539,9 @@ describe('parseQaFile', () => {
     ].join('\n');
 
     expect(parseQaFile(input).tests[0]!.steps).toEqual([
-      { text: '1. First', line: 6, expects: [] },
-      { text: '3. Third', line: 7, expects: [] },
-      { text: '2. Second', line: 8, expects: [] },
+      { text: '1. First', line: 6, expects: [], rules: [] },
+      { text: '3. Third', line: 7, expects: [], rules: [] },
+      { text: '2. Second', line: 8, expects: [], rules: [] },
     ]);
   });
 
@@ -599,6 +599,7 @@ describe('parseQaFile', () => {
         text: '1. Enter the password',
         line: 6,
         expects: [{ text: 'the dashboard loads', line: 7 }],
+        rules: [],
       },
     ]);
   });
@@ -624,6 +625,7 @@ describe('parseQaFile', () => {
           { text: 'first outcome', line: 7 },
           { text: 'second outcome', line: 8 },
         ],
+        rules: [],
       },
     ]);
   });
@@ -674,6 +676,191 @@ describe('parseQaFile', () => {
       '```',
       'Expect: not a real expect',
       '```',
+      '',
+    ].join('\n');
+
+    expect(parseQaFile(input).tests[0]!.steps).toEqual([]);
+  });
+
+  it('parses a rule with JSON args and attaches it to the step above', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '## Quote',
+      '',
+      '1. Click calculate',
+      'rule: fee-matches {"expected":"2.50"}',
+      '',
+    ].join('\n');
+
+    expect(parseQaFile(input).tests[0]!.steps).toEqual([
+      {
+        text: '1. Click calculate',
+        line: 6,
+        expects: [],
+        rules: [
+          {
+            name: 'fee-matches',
+            args: { expected: '2.50' },
+            line: 7,
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('parses a rule with no args as an empty args object', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '## Login',
+      '',
+      '1. Enter credentials',
+      'rule: credentials-not-logged',
+      '',
+    ].join('\n');
+
+    expect(parseQaFile(input).tests[0]!.steps).toEqual([
+      {
+        text: '1. Enter credentials',
+        line: 6,
+        expects: [],
+        rules: [{ name: 'credentials-not-logged', args: {}, line: 7 }],
+      },
+    ]);
+  });
+
+  it('rejects an unknown rule name with the rule line number', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '## Quote',
+      '',
+      '1. Click calculate',
+      'rule: mystery-rule {"expected":"2.50"}',
+      '',
+    ].join('\n');
+
+    expect(() => parseQaFile(input)).toThrow(
+      'Unknown rule "mystery-rule" (line 7)',
+    );
+  });
+
+  it('rejects malformed JSON in rule arguments', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '## Quote',
+      '',
+      '1. Click calculate',
+      'rule: fee-matches {"expected":',
+      '',
+    ].join('\n');
+
+    expect(() => parseQaFile(input)).toThrow(
+      'Invalid JSON in rule arguments (line 7)',
+    );
+  });
+
+  it('rejects non-object rule args via assertionSchema', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '## Quote',
+      '',
+      '1. Click calculate',
+      'rule: fee-matches ["expected"]',
+      '',
+    ].join('\n');
+
+    expect(() => parseQaFile(input)).toThrow(
+      /^Invalid rule arguments: .+ \(line 7\)$/,
+    );
+  });
+
+  it('rejects non-string rule arg values via assertionSchema', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '## Quote',
+      '',
+      '1. Click calculate',
+      'rule: fee-matches {"expected": 2}',
+      '',
+    ].join('\n');
+
+    expect(() => parseQaFile(input)).toThrow(
+      /^Invalid rule arguments: .+ \(line 7\)$/,
+    );
+  });
+
+  it.each(['__proto__', 'constructor', 'prototype'])(
+    'rejects a %s key in rule args',
+    (key) => {
+      const input = [
+        '---',
+        'baseUrl: https://app.example.com',
+        '---',
+        '## Quote',
+        '',
+        '1. Click calculate',
+        `rule: fee-matches {"${key}": "y"}`,
+        '',
+      ].join('\n');
+
+      expect(() => parseQaFile(input)).toThrow(
+        /^Invalid rule arguments: .+ \(line 7\)$/,
+      );
+    },
+  );
+
+  it('rejects a rule line with no preceding step in the test', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '## Quote',
+      '',
+      'rule: fee-matches',
+      '',
+    ].join('\n');
+
+    expect(() => parseQaFile(input)).toThrow(
+      'Rule without a preceding step (line 6)',
+    );
+  });
+
+  it('ignores rule-like lines inside a fenced code block', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '## Fenced',
+      '',
+      '```',
+      'rule: fee-matches {"expected":"2.50"}',
+      '```',
+      '',
+    ].join('\n');
+
+    expect(parseQaFile(input).tests[0]!.steps).toEqual([]);
+  });
+
+  it('ignores indented Expect and rule lookalikes', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '## Indented',
+      '',
+      '  Expect: indented',
+      '  rule: fee-matches',
       '',
     ].join('\n');
 
