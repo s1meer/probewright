@@ -211,6 +211,85 @@ describe('parseQaFile', () => {
     ]);
   });
 
+  it('does not close a longer fence on a shorter backtick line', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '## Login works',
+      '',
+      '````',
+      '```',
+      'code',
+      '````',
+      '',
+      '## Next test',
+      '',
+      'Second body.',
+      '',
+    ].join('\n');
+
+    expect(parseQaFile(input).tests).toEqual([
+      {
+        title: 'Login works',
+        body: ['````', '```', 'code', '````'].join('\n'),
+      },
+      { title: 'Next test', body: 'Second body.' },
+    ]);
+  });
+
+  it('closes a fence opened with an info string on a bare marker line', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '## Login works',
+      '',
+      '```js',
+      'const x = 1;',
+      '```',
+      '',
+      '## Next test',
+      '',
+      'Second body.',
+      '',
+    ].join('\n');
+
+    expect(parseQaFile(input).tests).toEqual([
+      {
+        title: 'Login works',
+        body: ['```js', 'const x = 1;', '```'].join('\n'),
+      },
+      { title: 'Next test', body: 'Second body.' },
+    ]);
+  });
+
+  it('does not let an info-string line close an outer fence', () => {
+    const input = [
+      '---',
+      'baseUrl: https://app.example.com',
+      '---',
+      '## Test',
+      '',
+      '```md',
+      '```js',
+      'code',
+      '```',
+      '## Next test',
+      '',
+      'Second body.',
+      '',
+    ].join('\n');
+
+    expect(parseQaFile(input).tests).toEqual([
+      {
+        title: 'Test',
+        body: ['```md', '```js', 'code', '```'].join('\n'),
+      },
+      { title: 'Next test', body: 'Second body.' },
+    ]);
+  });
+
   it('handles CRLF line endings the same as LF', () => {
     expect(parseQaFile(threeTestsFile.replace(/\n/g, '\r\n'))).toEqual(
       parseQaFile(threeTestsFile),
