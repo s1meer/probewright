@@ -722,8 +722,65 @@ OpenAI-compatible adapter with a Gemini preset
 Gemini Flash once that key exists. `v0.0.4` stays untagged until one
 real proof (now expected to be the Gemini one) actually passes.
 
-Next: Week 4, Round 6 — OpenAI-compatible adapter + Gemini preset,
-reviewer required. See below once landed.
+## Week 4, Round 6 — OpenAI-compatible adapter + Gemini preset
+
+`model/openAiCompatibleAdapter.ts` (new): a generic adapter for any
+OpenAI-compatible `/chat/completions` endpoint — plain `fetch`, no new
+dependency. `createOpenAiCompatibleAdapterFromEnv(settings, options)`
+is the shared implementation; `options.apiKeyEnvVar` names exactly
+which env var a given preset reads its key from (no generic
+cross-provider fallback, by design). Two public entry points:
+
+- `createOpenAiCompatibleAdapter` — the generic `'openai-compatible'`
+  provider: user supplies `settings.baseUrl`, key in
+  `PROBEWRIGHT_MODEL_API_KEY` (same convention as the anthropic
+  adapter).
+- `createGeminiAdapter` — the `'gemini'` preset: defaults to Google's
+  OpenAI-compatible endpoint
+  (`https://generativelanguage.googleapis.com/v1beta/openai`) unless
+  `settings.baseUrl` overrides it, key in `PROBEWRIGHT_GEMINI_KEY`
+  only — never falls back to the generic key, so a Gemini key can't
+  leak into an unrelated provider and vice versa. Wired into
+  `createModelAdapter.ts` as two new switch cases.
+
+`scripts/demoAi.ts` is now provider-selectable via
+`PROBEWRIGHT_PROVIDER` (`anthropic` default → Haiku, or `gemini` →
+Gemini Flash; `PROBEWRIGHT_MODEL` still overrides the model id either
+way). Model construction was moved to happen before any resource
+(HTTP server, browser) is opened, so a missing/wrong key for whichever
+provider is selected fails fast and clean — same property the
+single-provider version had, now provider-agnostic.
+
+Tests: `openAiCompatibleAdapter.test.ts` (new, 16 tests, 100%
+coverage) covers both the generic provider and the Gemini preset —
+request shape, bearer-header auth, default vs. overridden base URL,
+the retry sequence, all error paths, missing-field defaults, and an
+explicit "key never appears anywhere but the Authorization header"
+check for each. `createModelAdapter.test.ts` gains routing tests for
+both new providers. Runner total now 145 (+18), 98.19% aggregate
+coverage (same explained `driveTest.ts` `$$eval` gap as every prior
+round, now at lines 313-330). No new dependency was needed — plain
+`fetch`, as budgeted.
+
+Built and reviewed by the Orchestrator directly — both OpenCode roles
+re-probed immediately before this round and still capped ("Free usage
+limit reached"). `pnpm -r build`, `pnpm format:check`, `pnpm -r lint`,
+`pnpm -r typecheck` all clean. CI green on `main` at `557fc01`.
+
+One caveat, flagged rather than silently assumed correct: Google's
+exact OpenAI-compatible endpoint path for Gemini could not be verified
+against live documentation from this environment. If it's wrong, the
+real proof run (next) will fail with a visible, clean fetch/HTTP
+error, not a silent leak — acceptable risk at this stage, to be
+confirmed the moment a real `PROBEWRIGHT_GEMINI_KEY` is available.
+
+Next: once the user supplies `PROBEWRIGHT_GEMINI_KEY` via a gitignored
+`.env.local` (loaded only for `demo:ai`, never printed/logged), run
+`pnpm run demo:ai` once with `PROBEWRIGHT_PROVIDER=gemini` against the
+live demo app, grep `trace.json`/`STATE.md`/`JOURNAL.md`/`review/`/
+`git diff` for the key prefix and the demo password (must be zero
+hits), then paste the real trace summary here. `v0.0.4` stays
+untagged until that passes.
 
 See `PLAN.md` for the full 10-week schedule, `AGENTS.md` for the team
 setup, and `JOURNAL.md` for day-by-day detail.
