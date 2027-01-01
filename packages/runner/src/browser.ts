@@ -276,14 +276,18 @@ function installScopeGuard(
         // equal to the request's own URL would have the browser re-issue
         // the exact same request a second time once fulfilled with this
         // redirect — the peek above already sent it once (review/2027-01-
-        // 01-week4-review.md, finding L2). Stop here instead.
+        // 01-week4-review.md, finding L2). This is neither off-scope nor
+        // unverifiable, so don't report it as a violation or fail the
+        // step — fulfill with a neutral, non-redirect response instead of
+        // the real one, so the browser has nothing left to follow and the
+        // calling action completes normally. The request was sent exactly
+        // once, by the peek above, and never again.
         if (
           (status === 307 || status === 308) &&
           target !== undefined &&
           target.toString() === requestUrl.toString()
         ) {
-          reportViolation(requestUrl.toString());
-          await route.abort('blockedbyclient');
+          await route.fulfill({ status: 200, body: '' });
           return;
         }
       }

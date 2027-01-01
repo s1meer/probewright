@@ -935,34 +935,36 @@ describe('browser adapter', () => {
   );
 
   it(
-    'sends a 307 self-redirect to the same URL exactly once, never twice',
+    'sends a 307 self-redirect to the same URL exactly once, then carries on instead of failing the step',
     async () => {
-      const traceDir = await mkdtemp(
-        join(tmpdir(), 'probewright-self-redirect-'),
-      );
-      try {
-        let caught: unknown;
-        try {
-          await runBatch({
-            actions: [
-              {
-                kind: 'navigate',
-                url: `http://127.0.0.1:${port}/self-redirect-307`,
-              },
-            ],
-            config,
-            traceDir,
-            launchBrowser,
-          });
-        } catch (error) {
-          caught = error;
-        }
+      const session = await openSession();
 
-        expect(caught).toBeInstanceOf(OffScopeRequestError);
-        expect(selfRedirectHits).toBe(1);
-      } finally {
-        await rm(traceDir, { recursive: true, force: true });
-      }
+      await expect(
+        runActions(session, [
+          {
+            kind: 'navigate',
+            url: `http://127.0.0.1:${port}/self-redirect-307`,
+          },
+        ]),
+      ).resolves.toBeUndefined();
+      expect(selfRedirectHits).toBe(1);
+
+      // Proves the session really carried on, not just "didn't throw" —
+      // a later, unrelated action on the same session still works.
+      await session.page.setContent('<p id="after">still alive</p>');
+      await expect(
+        runActions(session, [
+          { kind: 'extract', ref: '#after', as: 'after' },
+          {
+            kind: 'assert',
+            check: {
+              kind: 'value-equals',
+              variable: 'after',
+              expected: 'still alive',
+            },
+          },
+        ]),
+      ).resolves.toBeUndefined();
     },
     TIMEOUT_MS,
   );
