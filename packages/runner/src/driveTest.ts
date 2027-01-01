@@ -4,6 +4,7 @@ import {
   parseActions,
   type Action,
   type QaConfig,
+  type QaStep,
   type QaTest,
 } from '@probewright/core';
 import type { ScopedSession } from './browser.js';
@@ -66,7 +67,7 @@ export async function driveQaTest(
         `exceeded maxStepsPerRun (${config.budgets.maxStepsPerRun})`,
       );
     }
-    await driveOneStep(step.text, {
+    await driveOneStep(step, {
       vars,
       secretNames,
       config,
@@ -102,11 +103,9 @@ function stripStepMarker(text: string): string {
   return text.replace(STEP_MARKER_PATTERN, '');
 }
 
-async function driveOneStep(
-  rawInstruction: string,
-  ctx: StepContext,
-): Promise<void> {
-  const instruction = resolveVars(stripStepMarker(rawInstruction), ctx.vars);
+async function driveOneStep(step: QaStep, ctx: StepContext): Promise<void> {
+  const instruction = resolveVars(stripStepMarker(step.text), ctx.vars);
+  checkInstructionForLiteralSecrets(instruction, step.line, ctx.secretNames);
 
   const firstReply = await callModel(instruction, undefined, ctx);
   let actions: Action[];
@@ -271,6 +270,29 @@ function resolveVars(text: string, vars: Record<string, string>): string {
     // and telling the model which secret a step needs is the point.
     return value !== undefined ? value : match;
   });
+}
+
+// Catches an authoring mistake the parser can't: a .qa.md step typed with
+// a secret's real value directly in its text instead of the {{NAME}}
+// placeholder (review/2027-01-01-week4-review.md, finding L5). Runs on
+// the fully resolved instruction — exactly what would otherwise reach the
+// model — before any model call is made. Deliberately names only the
+// step, not which secret matched or its value: an author debugging this
+// can see their own step text; nothing here widens what an error log or
+// CI output reveals.
+function checkInstructionForLiteralSecrets(
+  instruction: string,
+  line: number,
+  secretNames: string[],
+): void {
+  for (const name of secretNames) {
+    const value = process.env[name];
+    if (value && instruction.includes(value)) {
+      throw new Error(
+        `step at line ${line} appears to type a secret's real value directly — use a {{NAME}} placeholder instead`,
+      );
+    }
+  }
 }
 
 function parseReply(text: string): Action[] {

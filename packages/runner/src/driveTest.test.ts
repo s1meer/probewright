@@ -745,6 +745,41 @@ describe('driveQaTest', () => {
   );
 
   it(
+    'fails before calling the model when a step types a secret value directly, naming the step but not the secret',
+    async () => {
+      const spyModel: ModelAdapter = {
+        generate: vi.fn(),
+      };
+      const test = {
+        title: 'Literal secret in step text',
+        body: '',
+        steps: [
+          {
+            text: `1. Type the password ${testPassword} into the field`,
+            line: 7,
+            expects: [],
+            rules: [],
+          },
+        ],
+      };
+
+      await expect(
+        driveQaTest({
+          test,
+          frontMatter: { secrets: ['LOGIN_PASSWORD'] },
+          config,
+          session,
+          model: spyModel,
+        }),
+      ).rejects.toThrow(
+        "step at line 7 appears to type a secret's real value directly — use a {{NAME}} placeholder instead",
+      );
+      expect(spyModel.generate).not.toHaveBeenCalled();
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
     'drives a step with no frontMatter vars or secrets declared at all',
     async () => {
       // Exercises extractStringMap/extractStringArray's fallback branches
