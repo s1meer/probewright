@@ -201,7 +201,11 @@ function installScopeGuard(
     watchPage(page);
   }
 
-  // Tradeoff: responses are buffered and non-streaming (an SSE/long-poll response would hang until the fetch timeout, then fail closed) — acceptable for this QA runner's small, same-origin HTML pages, not safe to assume for arbitrary apps with large downloads or streaming responses.
+  // Tradeoff: responses are buffered and non-streaming (an SSE/long-poll
+  // response would hang until the fetch timeout, then fail closed) —
+  // acceptable for this QA runner's small, same-origin HTML pages, not
+  // safe to assume for arbitrary apps with large downloads or streaming
+  // responses.
   void context.route('**/*', async (route, request) => {
     try {
       const requestUrl = isHttpUrl(request.url());
