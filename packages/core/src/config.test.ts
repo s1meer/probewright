@@ -39,6 +39,54 @@ describe('parseQaConfig defaults', () => {
     expect(config.budgets.maxActionsPerBatch).toBe(5);
     expect(config.baseUrl).toBe('https://app.example.com');
   });
+
+  it('parses budgets with the optional maxTokensPerRun and maxCostUsd fields', () => {
+    const config = parseQaConfig({
+      ...base,
+      budgets: {
+        maxStepsPerRun: 10,
+        maxActionsPerBatch: 5,
+        maxTokensPerRun: 50000,
+        maxCostUsd: 2.5,
+      },
+    });
+    expect(config.budgets.maxTokensPerRun).toBe(50000);
+    expect(config.budgets.maxCostUsd).toBe(2.5);
+  });
+
+  it('defaults budgets when the key is omitted entirely', () => {
+    const { budgets: _budgets, ...withoutBudgets } = base;
+    void _budgets;
+    const config = parseQaConfig(withoutBudgets);
+    expect(config.budgets.maxStepsPerRun).toBe(40);
+    expect(config.budgets.maxActionsPerBatch).toBe(8);
+    expect(config.budgets.maxTokensPerRun).toBeUndefined();
+    expect(config.budgets.maxCostUsd).toBeUndefined();
+  });
+
+  it('parses budgets without the optional maxTokensPerRun and maxCostUsd fields', () => {
+    const config = parseQaConfig({
+      ...base,
+      budgets: { maxStepsPerRun: 10, maxActionsPerBatch: 5 },
+    });
+    expect(config.budgets.maxTokensPerRun).toBeUndefined();
+    expect(config.budgets.maxCostUsd).toBeUndefined();
+  });
+
+  it('accepts invalid values for the new optional budget fields only when present', () => {
+    expect(() =>
+      parseQaConfig({
+        ...base,
+        budgets: { maxTokensPerRun: 0 } as unknown,
+      }),
+    ).toThrow();
+    expect(() =>
+      parseQaConfig({
+        ...base,
+        budgets: { maxCostUsd: 0 } as unknown,
+      }),
+    ).toThrow();
+  });
 });
 
 describe('parseQaConfig failures', () => {

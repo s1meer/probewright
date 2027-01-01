@@ -22,6 +22,10 @@ const budgetsSchema = z.object({
   maxStepsPerRun: z.number().int().min(1).default(40),
   /** Maximum number of actions allowed in a single planned batch (enforced by checkBatch; schema caps at 8). */
   maxActionsPerBatch: z.number().int().min(1).max(8).default(8),
+  /** Maximum number of model tokens allowed across a single run (optional). */
+  maxTokensPerRun: z.number().int().min(1).optional(),
+  /** Maximum model cost in USD allowed across a single run (optional). */
+  maxCostUsd: z.number().positive().optional(),
 });
 
 export const qaConfigSchema = z.object({
