@@ -271,6 +271,21 @@ function installScopeGuard(
           await route.abort('blockedbyclient');
           return;
         }
+        // 307/308 preserve the original method and body on the follow-up
+        // request, unlike 301/302/303 (which downgrade to GET). A target
+        // equal to the request's own URL would have the browser re-issue
+        // the exact same request a second time once fulfilled with this
+        // redirect — the peek above already sent it once (review/2027-01-
+        // 01-week4-review.md, finding L2). Stop here instead.
+        if (
+          (status === 307 || status === 308) &&
+          target !== undefined &&
+          target.toString() === requestUrl.toString()
+        ) {
+          reportViolation(requestUrl.toString());
+          await route.abort('blockedbyclient');
+          return;
+        }
       }
       await route.fulfill({ response: peek });
     } catch {

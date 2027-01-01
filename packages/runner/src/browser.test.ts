@@ -47,6 +47,7 @@ describe('browser adapter', () => {
   const sessions: ScopedSession[] = [];
   let loginSetCookieResponses = 0;
   let loginPageResponses = 0;
+  let selfRedirectHits = 0;
 
   function createTestServer(): http.Server {
     const demoServer = createServer();
@@ -56,6 +57,12 @@ describe('browser adapter', () => {
     }
     return http.createServer((req, res) => {
       const { pathname } = new URL(req.url ?? '/', 'http://127.0.0.1');
+      if (pathname === '/self-redirect-307') {
+        selfRedirectHits += 1;
+        res.writeHead(307, { Location: '/self-redirect-307' });
+        res.end();
+        return;
+      }
       if (req.method === 'GET' && pathname === '/post-redirect-form') {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         res.end(`<!doctype html>
@@ -127,6 +134,7 @@ describe('browser adapter', () => {
     vi.stubEnv('DEMO_LOGIN_PASSWORD', testPassword);
     loginSetCookieResponses = 0;
     loginPageResponses = 0;
+    selfRedirectHits = 0;
     server = createTestServer();
     port = await listen(server);
     config = parseQaConfig({
@@ -919,6 +927,39 @@ describe('browser adapter', () => {
         expect(result.status).toBe('accepted');
         expect(loginSetCookieResponses).toBe(1);
         expect(loginPageResponses).toBe(1);
+      } finally {
+        await rm(traceDir, { recursive: true, force: true });
+      }
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'sends a 307 self-redirect to the same URL exactly once, never twice',
+    async () => {
+      const traceDir = await mkdtemp(
+        join(tmpdir(), 'probewright-self-redirect-'),
+      );
+      try {
+        let caught: unknown;
+        try {
+          await runBatch({
+            actions: [
+              {
+                kind: 'navigate',
+                url: `http://127.0.0.1:${port}/self-redirect-307`,
+              },
+            ],
+            config,
+            traceDir,
+            launchBrowser,
+          });
+        } catch (error) {
+          caught = error;
+        }
+
+        expect(caught).toBeInstanceOf(OffScopeRequestError);
+        expect(selfRedirectHits).toBe(1);
       } finally {
         await rm(traceDir, { recursive: true, force: true });
       }
