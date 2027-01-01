@@ -159,10 +159,20 @@ export async function runActionsOnPage(
   }
 }
 
+interface ScopeGuard {
+  // Resolves once the route handler is actually registered — callers
+  // should await this before considering the session ready, otherwise
+  // closing the browser immediately after opening it can race the
+  // (fire-and-forget) route registration and surface as an unhandled
+  // "Target closed" rejection.
+  ready: Promise<void>;
+  violation: Promise<never>;
+}
+
 function installScopeGuard(
   context: BrowserContext,
   config: QaConfig,
-): Promise<never> {
+): ScopeGuard {
   let reject!: (err: Error) => void;
   const violation = new Promise<never>((_, rej) => {
     reject = rej;
@@ -216,7 +226,7 @@ function installScopeGuard(
   // acceptable for this QA runner's small, same-origin HTML pages, not
   // safe to assume for arbitrary apps with large downloads or streaming
   // responses.
-  void context.route('**/*', async (route, request) => {
+  const routeRegistered = context.route('**/*', async (route, request) => {
     try {
       const requestUrl = isHttpUrl(request.url());
       if (!requestUrl) {
@@ -267,7 +277,7 @@ function installScopeGuard(
     }
   });
 
-  return violation;
+  return { ready: routeRegistered.then(() => {}), violation };
 }
 
 export interface ScopedSession {
@@ -287,12 +297,17 @@ export async function openScopedSession(
   const browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ serviceWorkers: 'block' });
   const page = await context.newPage();
-  const violation = installScopeGuard(context, config);
+  const { ready, violation } = installScopeGuard(context, config);
   violation.catch(() => {
     // Ensure `violation` always has a handler attached immediately, even
     // if no action is ever run on this session (e.g. an empty batch) —
     // otherwise a later rejection would be an unhandled rejection.
   });
+  // Wait for the route handler to actually be registered before
+  // considering the session open — otherwise a caller that closes the
+  // session immediately can race the (otherwise fire-and-forget) route
+  // registration and surface an unhandled "Target closed" rejection.
+  await ready;
   // Shared across every runAction call on this session, matching
   // runActionsOnPage's existing per-batch semantics: an extract in one
   // action is visible to a value-equals assert in a later one, for the
