@@ -92,6 +92,28 @@ and with one Ollama model.
 **Done when:** the fee test fails after you change the demo app's Review fee
 by 1, and passes when you change it back.
 
+Buffer, carried over from the Week 4 independent review
+(`review/2027-01-01-week4-review.md`) — explicitly deferred rather than
+fixed in that round, lowest priority of the findings there:
+
+- **L1 — malformed `Location` hang** (`packages/runner/src/browser.ts`):
+  a redirect response with a malformed `Location` header throws inside
+  the route handler's try block, is swallowed by the outer catch, and
+  the request is never fulfilled/aborted — it hangs until Playwright's
+  own timeout instead of failing clearly. Fail-safe (nothing off-scope
+  happens) but a real availability bug against a legitimate server.
+- **L3 — iframe `framenavigated` reporting gap** (same file):
+  `watchPage`'s listener returns early for any non-main frame, so an
+  off-scope iframe load isn't reported through the `violation` promise
+  — it's still blocked at the network layer (`context.route` applies to
+  every frame), so this is a defense-in-depth reporting gap, not a
+  bypass.
+- **L4 — `maxCostUsd` validated only after the first paid call**
+  (`packages/runner/src/driveTest.ts`): if `maxCostUsd` is set without
+  `costPerInputTokenUsd`/`costPerOutputTokenUsd` on the planner model,
+  the first real model call still happens before that misconfiguration
+  is caught. Could be validated once up front in `driveQaTest` instead.
+
 | Day | Date       | Item | Commit | Status |
 | --- | ---------- | ---- | ------ | ------ |
 | Sat | 2027-01-23 |      |        |        |
