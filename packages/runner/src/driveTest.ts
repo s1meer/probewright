@@ -152,7 +152,7 @@ async function callModel(
 ): Promise<string> {
   checkModelCallBudget(ctx);
   checkProjectedTokenAndCostBudget(ctx);
-  const elements = await collectElements(ctx.session.page);
+  const elements = await collectElements(ctx.session.page, ctx.secretNames);
   const request: ModelRequest = {
     instruction,
     pageBaseUrl: ctx.config.baseUrl,
@@ -415,12 +415,33 @@ export function accessibleName(info: RawElementInfo): string {
   return (info.textContent ?? '').trim();
 }
 
-async function collectElements(page: Page): Promise<ModelElement[]> {
+// The textContent fallback in accessibleName has no idea what a secret
+// looks like — if a page ever displays one as visible text (an echoed
+// error, for instance), it would otherwise flow straight into the model
+// request unredacted (review/2027-01-01-week4-review.md, finding M3).
+// Scrub every declared secret's current value out of every collected
+// element's text, not just ones that happened to use the textContent
+// fallback — simpler and strictly broader protection.
+function redactKnownSecrets(text: string, secretNames: string[]): string {
+  let redacted = text;
+  for (const name of secretNames) {
+    const value = process.env[name];
+    if (value) {
+      redacted = redacted.split(value).join('<redacted>');
+    }
+  }
+  return redacted;
+}
+
+async function collectElements(
+  page: Page,
+  secretNames: string[],
+): Promise<ModelElement[]> {
   const raw = await collectRawElements(page);
   return raw.map((info) => ({
     ref: info.ref,
     tag: info.tag,
     type: info.type,
-    text: accessibleName(info),
+    text: redactKnownSecrets(accessibleName(info), secretNames),
   }));
 }
