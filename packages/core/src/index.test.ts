@@ -1,5 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { version, parseActions, actionSchema, parseQaFile } from './index.js';
+import {
+  version,
+  parseActions,
+  actionSchema,
+  parseQaFile,
+  checkBatch,
+  parseQaConfig,
+} from './index.js';
 
 describe('version', () => {
   it('is a non-empty string', () => {
@@ -25,5 +32,36 @@ describe('qa re-exports', () => {
       frontMatter: { baseUrl: 'https://app.example.com' },
       tests: [{ title: 'T', body: 'B', steps: [] }],
     });
+  });
+});
+
+describe('policy and config re-exports', () => {
+  it('exposes checkBatch', () => {
+    expect(checkBatch([], ['example.com'], 8)).toEqual({ ok: true });
+    expect(
+      checkBatch(
+        [{ kind: 'navigate', url: 'https://evil.example' }],
+        ['example.com'],
+        8,
+      ),
+    ).toEqual({
+      ok: false,
+      index: 0,
+      reason: 'off-scope navigate: https://evil.example',
+    });
+  });
+
+  it('exposes parseQaConfig', () => {
+    const config = parseQaConfig({
+      baseUrl: 'https://app.example.com',
+      scope: { allowedHosts: ['app.example.com'], authorizedBy: 'tester' },
+      models: {
+        planner: { provider: 'p', model: 'm' },
+        writer: { provider: 'p', model: 'm' },
+        judge: { provider: 'p', model: 'm' },
+      },
+    });
+    expect(config.scope.allowedHosts).toEqual(['app.example.com']);
+    expect(config.budgets.maxActionsPerBatch).toBe(8);
   });
 });
