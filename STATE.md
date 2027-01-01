@@ -465,5 +465,63 @@ execution — the real secret value still never reaches the model.
 `maxStepsPerRun`/token/cost budget enforcement also wires in here,
 now that a run loop exists to enforce them against.
 
+## Week 4, Round 3a (2027-01-01): persistent scoped session — both OpenCode roles capped
+
+**Team status:** the OpenCode Implementer and Reviewer both hit the
+account-wide free-usage cap this round — confirmed on trivial probes
+of both ("Free usage limit reached") before starting, not assumed.
+This is the same cap that hit the Reviewer alone in Round 2; this
+time it also blocked the Implementer, which actually builds code —
+meaning the whole established multi-agent workflow was unavailable.
+Per the user's explicit choice, the Orchestrator built this round (and
+is expected to keep doing so for the remainder of Week 4, pending the
+cap clearing) directly, writing the code itself and doing its own
+review. Flagged here for transparency, not silently absorbed into the
+normal-workflow narrative.
+
+**The architectural problem:** the upcoming model-driven run loop
+needs to ask the model for one action, execute it, observe the
+resulting page, then ask for the next — but `launchBrowser` launches
+a fresh browser per call and closes it before returning, so calling
+it once per step would lose all state (cookies, navigation) between
+steps.
+
+**The fix:** `packages/runner/src/browser.ts` gained
+`openScopedSession(config)` — a persistent browser/context/page that
+can be driven one action at a time via `.runAction(action)`, with the
+scope guard installed once for the session's whole lifetime.
+`launchBrowser` is now a thin wrapper over it for the existing
+whole-batch use case. Pure refactor — proven via the complete
+existing test suite passing with **zero test files modified**.
+
+**Two real regressions were found and fixed in the refactor itself**
+(caught by actually running the existing suite after each change, not
+by reasoning alone):
+
+1. An empty action batch left the scope guard's `violation` promise
+   without a handler attached (the old code always raced it, even for
+   zero actions, via `runActionsOnPage`'s trivial pass). Fixed by
+   attaching a no-op `.catch()` to `violation` immediately when the
+   session opens.
+2. `extract`/`assert value-equals`'s state was recreated per action
+   instead of persisting across a batch, breaking an existing test.
+   Fixed by moving the `extracted` map to session-lifetime scope,
+   shared across every `runAction` call — this is also the more
+   correct semantic for any future multi-step caller.
+
+Tests added (no existing test touched): multi-action state persists
+across separate `runAction` calls (full login flow, one action at a
+time); a genuine browser-level violation (via the existing
+`/nav-popup` fixture, not the explicit-navigate-action check, which
+doesn't touch the session-wide violation state) blocks a later,
+otherwise-valid action without running it; `close()` rejects further
+actions instead of hanging.
+
+Tests: `@probewright/runner` now 88 (was 85, +3), 100% coverage on
+all four metrics. CI green on `main` at `fbc152b`.
+
+Next: Week 4, Round 3b — the actual run loop, now that the
+persistent-session primitive exists to build it on.
+
 See `PLAN.md` for the full 10-week schedule, `AGENTS.md` for the team
 setup, and `JOURNAL.md` for day-by-day detail.
