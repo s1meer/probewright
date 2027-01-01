@@ -125,11 +125,43 @@ launch, network, or file writes yet).
 Tests: unchanged core/demo-app counts (186 + 36); `@probewright/runner`
 has 1 test, 100% coverage (no threshold enforced yet — scaffolding only).
 
-Next: Week 3, Round 2 — pre-flight scope gate. The whole action list must
-validate against `checkBatch`/`scope.allowedHosts` before any browser
-launches; a refused list writes a `trace.json` refused entry without
-calling the browser-launch function at all. Risky (file writes, touches
-the runner) — Reviewer comes in starting this round.
+Week 3, Round 2 (2027-01-01) landed: pre-flight scope gate. Added
+`packages/runner/src/{trace,gate,run}.ts` — `gateBatch` delegates to
+`checkBatch`; `runBatch` validates the whole `Action[]` list against
+`config.scope.allowedHosts`/`maxActionsPerBatch` before anything else,
+writes a minimal `trace.json` (`{batch:'refused', index, reason}` or
+`{batch:'accepted'}`), and never calls the injected `launchBrowser`
+this round — the identifier never appears in `runBatch`'s body on any
+path, so it's structurally unreachable, not just untested. Gate errors
+(a throwing `checkBatch`, e.g. a smuggled non-array) fail closed to a
+refused trace with `index: -1`. Also re-exported `checkBatch`,
+`BatchResult`, `parseQaConfig`, `QaConfig`, `Action` from
+`@probewright/core`'s root (purely additive — closes an open item from
+Week 2). Runner config (`tsconfig.json`/`tsconfig.build.json`/
+`vitest.config.ts`) now resolves `@probewright/core` from its `src` for
+typecheck/test (core's `exports` points at gitignored `dist/`, which
+doesn't exist pre-build) while `tsconfig.build.json` restores the normal
+`rootDir`/`dist` build.
+
+Risky round — Reviewer (OpenCode, deepseek-v4.1-flash-free) researched
+the approach first (`handoff/2027-01-01-research-2.md`) and reviewed the
+built branch after
+(`review/2027-01-01-reviewer-2.md`, local-only): **Verdict: merge**, no
+fix required. My own review agreed: gate precedes everything, launcher
+genuinely unreachable, refusal reason/index passed through verbatim,
+fail-closed paths always write a trace and never yield accepted, core
+exports additive-only, scope clean (only `packages/core/src/index.ts(.test)`,
+`packages/runner/**`, `handoff/**` touched). CI green on `main` at
+`9afa1de` on the first run (no red this round).
+
+Tests: core now 188 (was 186, +2 for the new re-exports) at 100%
+coverage; `@probewright/runner` has 13 tests (index/trace/gate/run),
+100% coverage (requirement was ≥90%); demo-app unchanged (36, ~91%).
+
+Next: Week 3, Round 3 — browser adapter. Headless Chromium launch via
+Playwright, executing navigate/click/fill/select/press/wait against
+`@probewright/demo-app` on `127.0.0.1`. Risky (browser launch, network)
+— Reviewer research + review both apply.
 
 See `PLAN.md` for the full 10-week schedule, `AGENTS.md` for the team
 setup, and `JOURNAL.md` for day-by-day detail.
