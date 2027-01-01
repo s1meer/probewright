@@ -610,9 +610,67 @@ separate model-driven steps would need session-level persistence,
 which exists now after Round 3a, but wiring Expects through the
 model is still future work, not claimed as done here).
 
-Next: Week 4, Round 4 — secret redaction hardening (a grep-based test
-across traces/prompts), confirming CI needs no real key, and the
-manual `pnpm run demo:ai` script.
+## Week 4, Round 4 — secret redaction sweep + manual demo:ai script
+
+`secretRedaction.test.ts` (new, 4 tests): a consolidated,
+defense-in-depth grep sweep, separate from the shape-specific
+assertions scattered across other test files. For a freshly generated
+`crypto.randomUUID()` secret, drives both pipelines end to end and
+raw-text-searches every artifact either can produce:
+1. scripted (`runBatch`/`launchBrowser`) accepted run — `trace.json`
+   and captured stdio.
+2. scripted refused run (off-scope action mid-batch) — `trace.json`,
+   the returned result (`JSON.stringify`'d), and stdio.
+3. model-driven (`driveQaTest`) run — every request sent to a
+   spy-wrapped model (full `JSON.stringify`, not just the instruction
+   field) and stdio.
+4. a second, differently-named env secret (`OTHER_TOKEN`, not
+   "password") through the model-driven path, proving redaction isn't
+   name-specific — a minimal inline `QaTest` is used here since
+   `examples/login.qa.md` only declares the one password secret.
+
+All 4 passed first run, no fixes needed.
+
+`scripts/demoAi.ts` (new): the manual `pnpm run demo:ai` entry point.
+Reads `PROBEWRIGHT_MODEL_API_KEY` from the environment (exits 1 with
+a clear message if unset — never lets the SDK throw first), boots the
+demo app on an OS-assigned `127.0.0.1` port, drives the real
+`examples/login.qa.md` through a real `anthropic` provider model
+(`claude-opus-5`), and prints a trace summary (steps run, input/output
+tokens, final URL, banner text, PASS/FAIL). Excluded from
+`vitest.config.ts` coverage (`src/scripts/**`, alongside test files —
+same rationale: a manual CLI entry point the automated suite never
+exercises) and never invoked by CI. Two bugs caught and fixed before
+commit: `process.exitCode =` doesn't compile with the
+`import * as process` namespace style used elsewhere in this repo
+(readonly-property TS error) — switched to `process.exit(1)`, matching
+`packages/demo-app/src/start.ts`'s existing convention; and the
+`examples/` relative path from the compiled `dist/scripts/demoAi.js`
+location was one `../` too many — caught and fixed via an empirical
+`node -e` path-resolution check against the actual compiled file
+location, not by re-counting `../` by hand. Dry-run verified with a
+dummy invalid API key: boots cleanly, resolves the examples path,
+parses the QA file, prints the "Driving..." line, then fails with a
+sanitized `demo:ai failed: model request failed (status 401)` — no key
+leaked — confirming the whole pipeline up to the real API call works
+before spending anything.
+
+Built and reviewed by the Orchestrator directly — both OpenCode roles
+probed again before this round and still capped ("Free usage limit
+reached"); re-probed after, Reviewer still capped. Tests:
+`@probewright/runner` now 112 (+4), 97.75% aggregate coverage
+(unchanged — the new tests add no uncovered lines; `driveTest.ts`'s
+92.65%/lines 299-316 is the same explained `$$eval` gap as Round 3b).
+Core untouched this round, still 100%/201 tests. `pnpm -r build` clean,
+`git status --short` clean before commit. CI green on `main` at
+`1704278` — no red this round.
+
+Next: Week 4, Round 5 (buffer) — confirm coverage floors hold
+(≥95% runner/model layer, 100% core policy/parser/qa — both already
+true), run `pnpm run demo:ai` for real with the user's go-ahead on
+spending the existing `ANTHROPIC_API_KEY`, paste the real trace
+summary here, confirm the Week 4 `PLAN.md` "Done when" is met, then
+tag `v0.0.4` and push.
 
 See `PLAN.md` for the full 10-week schedule, `AGENTS.md` for the team
 setup, and `JOURNAL.md` for day-by-day detail.
