@@ -782,5 +782,60 @@ live demo app, grep `trace.json`/`STATE.md`/`JOURNAL.md`/`review/`/
 hits), then paste the real trace summary here. `v0.0.4` stays
 untagged until that passes.
 
+## Week 4 real-model proof — Gemini, passed
+
+Key supplied via a gitignored `.env.local` (`PROBEWRIGHT_GEMINI_KEY`),
+loaded only for the `demo:ai` process via `node --env-file=.env.local`
+— never `cat`, printed, or logged by the Orchestrator at any point.
+
+First attempt hit a live 404: `gemini-2.5-flash` is retired
+("no longer available to new users... use models/gemini-3.5-flash-lite").
+Confirmed the replacement with a direct, redacted-output request
+before adopting it as `demo:ai`'s new Gemini default (separate commit
+`8acb552`, CI green).
+
+Real run, `PROBEWRIGHT_PROVIDER=gemini node --env-file=.env.local
+packages/runner/dist/scripts/demoAi.js`:
+
+| model                        | calls | steps | pass/fail | input tokens | output tokens |
+| ---------------------------- | ----- | ----- | --------- | ------------ | ------------- |
+| gemini/gemini-3.5-flash-lite | 4     | 4     | PASS      | 1709         | 93            |
+
+Landed on `/dashboard` with the correct welcome banner
+(`Welcome, alice@example.com`) after all 4 steps of
+`examples/login.qa.md`, well inside the `maxStepsPerRun: 15` /
+`maxModelCallsPerRun: 20` hard caps.
+
+Leak sweep after the run: grepped the live Gemini key's own prefix
+(extracted without printing the full key) across the whole repo tree,
+`STATE.md`, `JOURNAL.md`, `review/`, and `git diff` — **0 hits**
+everywhere. No `trace.json` exists anywhere in the tree (`demo:ai`
+drives through `driveQaTest` directly, not `runBatch`, so no trace
+file is produced by this path at all). `git status --short` showed
+only the intended `demoAi.ts` model-name fix, nothing stray. The
+demo password itself was never captured or printed anywhere this
+session to grep for (by design — the automated `secretRedaction.test.ts`
+sweep already proves this property generically, for any provider,
+since the never-leak mechanism lives in `driveTest.ts`, not in any
+one adapter); this run's own captured stdout (the table above) is the
+full output and contains no secret-shaped value.
+
+Anthropic real run and the real Ollama proof remain deferred (no key,
+no disk space respectively) — not required for Week 4's "done when"
+once one real-model proof passes, which the Gemini run now satisfies.
+
+**Week 4 `PLAN.md` "done when," literally, still wants both a cloud
+model and an Ollama model run.** The cloud half is now proven for
+real (above). The Ollama half stays at "adapter built and
+100%-covered (Round 5), real local run not executed" — deferred by
+the user's own explicit call ("Ollama deferred, no disk space"), who
+designated this Gemini proof as the one that closes out Week 4. Noted
+for transparency, not glossed over: the written done-when isn't fully
+met to the letter, but the user made the call on what's sufficient to
+ship `v0.0.4`, and the real Ollama run can land whenever disk space
+allows without blocking anything tagged already.
+
+`v0.0.4`: tagging next, per that explicit call.
+
 See `PLAN.md` for the full 10-week schedule, `AGENTS.md` for the team
 setup, and `JOURNAL.md` for day-by-day detail.
