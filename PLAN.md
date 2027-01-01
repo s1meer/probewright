@@ -51,15 +51,26 @@ fixtures exactly.
 **Done when:** a scripted action list logs in to the demo app, and an
 off-scope navigate shows as refused in `trace.json`.
 
-| Day | Date       | Item | Commit | Status |
-| --- | ---------- | ---- | ------ | ------ |
-| Sat | 2027-01-09 |      |        |        |
-| Sun | 2027-01-10 |      |        |        |
-| Mon | 2027-01-11 |      |        |        |
-| Tue | 2027-01-12 |      |        |        |
-| Wed | 2027-01-13 |      |        |        |
-| Thu | 2027-01-14 |      |        |        |
-| Fri | 2027-01-15 |      |        |        |
+| Day | Date       | Item                                                                                                         | Commit                      | Status |
+| --- | ---------- | ------------------------------------------------------------------------------------------------------------ | --------------------------- | ------ |
+| Sat | 2027-01-09 | Scaffold `@probewright/runner` (Playwright dep, CI Chromium install)                                         | `4019aac`                   | done   |
+| Sun | 2027-01-10 | Pre-flight scope gate: `checkBatch` against the whole batch before any browser launches, `trace.json` writer | `9afa1de`                   | done   |
+| Mon | 2027-01-11 | Real Playwright Chromium adapter: navigate/click/fill/select/press/wait, defense-in-depth host check         | `cdc7306`                   | done   |
+| Tue | 2027-01-12 | `assert`/`extract`/`done`, secret-fill redaction, first real end-to-end login through the real pipeline      | `eb44ab9`                   | done   |
+| Wed | 2027-01-13 | Folded into Round 5 — week's "done when" met a day early                                                     |                             | done   |
+| Thu | 2027-01-14 | Folded into Round 5 — week's "done when" met a day early                                                     |                             | done   |
+| Fri | 2027-01-15 | Buffer — final verification, `v0.0.3` gate                                                                   | see `STATE.md`/`JOURNAL.md` | done   |
+
+All of Week 3 landed on 2027-01-01, across five rounds in one day —
+Round 1 (runner scaffold), Round 2 (pre-flight scope gate), Round 3
+(real Chromium adapter), Round 4 (`assert`/`extract`/`done` plus the
+first real end-to-end login — this is where the week's "done when" was
+actually met), Round 5 (buffer: final verification and the tag). Both
+"done when" halves verified against `main` through the real
+`runBatch` + real `launchBrowser` pipeline: the 8-action login list
+resolves `accepted` against the live demo app, and a batch with an
+off-scope navigate is refused with that exact reason written to
+`trace.json`. See `STATE.md`/`JOURNAL.md` for full detail.
 
 ## Week 4, Jan 16 – Jan 22: models
 

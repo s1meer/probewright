@@ -2,6 +2,148 @@
 
 Newest first.
 
+## 2027-01-01
+
+Week 3, all five rounds, landed in one session: the Playwright browser
+adapter. OpenCode reviewer tested alive (`OK-REVIEWER-ALIVE`) before
+starting; not capped.
+
+### Round 1 — scaffold `@probewright/runner`
+
+Routine, no Reviewer. Scaffolded the new workspace package
+(`package.json`/`tsconfig.json`/`vitest.config.ts`, a `version` export
+
+- one test), depending on `@probewright/core` and `playwright` (the
+  week's only new dependency). Added a CI step installing headless
+  Chromium.
+
+**What went sideways:** the first CI run on `main` went red —
+`pnpm exec playwright install --with-deps chromium` failed with
+`ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL: Command "playwright" not found`,
+because the CLI bin only lives in `packages/runner/node_modules/.bin`
+in this pnpm workspace, not the root's. Sent the exact fix back to the
+Implementer per `AGENTS.md` (`pnpm --filter @probewright/runner exec
+playwright install --with-deps chromium`); applied the same one-line
+fix directly to `main` too, since the scaffold had already been merged
+before CI caught it. Green on the second run. One CI red, not two — no
+stop condition hit.
+
+**Commits:** `a2aab32`/`938c11e` (Implementer, scaffold + done-doc),
+`5941d01` (Orchestrator, CI fix on `main`), merge commit `4019aac`,
+plus docs commits.
+
+**Tests:** core/demo-app unchanged (186+36); runner 1 test, no
+coverage threshold yet (scaffolding only).
+
+### Round 2 — pre-flight scope gate
+
+Risky (file writes, touches the runner) — Reviewer researched first,
+then reviewed the built branch. Added `trace.ts`/`gate.ts`/`run.ts`:
+`gateBatch` delegates to Week 1's `checkBatch`; `runBatch` validates
+the whole `Action[]` batch against `scope.allowedHosts`/
+`maxActionsPerBatch` before anything else, writes a minimal
+`trace.json` (`{batch:'refused',index,reason}` or `{batch:'accepted'}`),
+and never calls the injected `launchBrowser` this round — the
+identifier doesn't appear in `runBatch`'s body at all, so it's
+structurally unreachable, not just untested. A throwing gate fails
+closed to a refusal (`index:-1`). Also re-exported `checkBatch`,
+`BatchResult`, `parseQaConfig`, `QaConfig`, `Action` from
+`@probewright/core`'s root — closed an open item from Week 2.
+
+**Reviewer verdict:** merge, no fix required.
+
+**Commits:** `3f2a18e`/`82f081c`/`7e641b8` (Implementer), merge commit
+`9afa1de`.
+
+**Tests:** runner 13 (was 1), 100% coverage; core 188 (+2).
+
+### Round 3 — real Playwright Chromium adapter
+
+Risky (browser launch, network) — researched, then reviewed.
+`browser.ts`'s `runActionsOnPage` dispatches `navigate`/`click`/`fill`/
+`select`/`press`/`wait` against a real headless-Chromium `Page`. Every
+`navigate` re-checks `hostAllowed` **before** `page.goto` as
+defense-in-depth on top of Round 2's pre-flight gate (fails closed,
+`page.goto` never reached on an off-scope URL). `assert`/`extract`/
+`done` throw "not implemented until Round 4" — exhaustive switch, not
+silently skipped. Filled the seam Round 2 deliberately left open:
+`runBatch`'s accepted path now actually calls `launchBrowser`. Also
+re-exported `hostAllowed` from core's root, and wired a
+`@probewright/demo-app` workspace devDependency + source alias so
+runner tests can boot the real demo server.
+
+**Reviewer verdict:** merge. One non-blocking note carried forward:
+the policy only checks explicit `navigate` actions, not off-host
+redirects or `click`-triggered navigation — future hardening, not this
+week's scope.
+
+**Commits:** `8349b4e`/`1cfdd52`/`4b777d3` (Implementer), merge commit
+`cdc7306`. CI green on the first run, including a real headless
+Chromium launch in GitHub Actions itself.
+
+**Tests:** runner 26 (+13), 100% coverage.
+
+### Round 4 — `assert`/`extract`/`done` + the first real end-to-end login
+
+Risky (browser, network, secrets) — researched, then reviewed. The
+research itself caught a real secret-leak risk before any code was
+written: Playwright's own thrown errors can echo a failing action's
+call arguments, so a failing secret `fill` could leak the raw password
+even though `browser.ts` never printed it. Fixed by wrapping secret
+fills in `try/catch` and throwing a fresh `Error` naming only the ref,
+with no `cause` attached.
+
+Implemented `assert` (`text-visible` — immediate non-retrying
+visibility probe; `url-matches` — regex against the unanchored
+`page.url()`, bad-pattern-safe; `value-equals` — distinguishes
+never-extracted from mismatch; `rule` — always throws, deferred to
+Week 5's fintech rules, never interpolates `check.args`), `extract`
+(`textContent()` into a per-call `Map`, `null → ''`), and `done` (a
+true no-op — doesn't halt later actions, doesn't act on
+`verdict:'fail'` since there's no result channel yet). Both the outer
+and inner dispatch switches got runtime `never`-typed exhaustiveness
+guards.
+
+Built the first true end-to-end scripted login — 8 actions (navigate →
+fill → fill(secret) → click → assert url-matches → extract → assert
+value-equals → done) — through the **real** `runBatch` + real
+`launchBrowser` pipeline against the live demo app, plus a
+refused-path leak test (secret fill + off-scope navigate) and a
+secret-fill-failure leak test, all proving the test password never
+appears in `trace.json`, stdout/stderr, or any thrown error's
+message/cause/stack.
+
+**This is where Week 3's "done when" was actually met** — both halves
+("a scripted action list logs in to the demo app" and "an off-scope
+navigate shows as refused in `trace.json`") proven through the real
+pipeline, not mocks.
+
+**Reviewer verdict:** merge. No secret-leak gaps, no missing required
+tests.
+
+**Commits:** `5ba5bd5`/`c25e279` (Implementer), merge commit `eb44ab9`.
+
+**Tests:** runner 40 (+14), 100% coverage.
+
+### Round 5 — buffer: final verification and the `v0.0.3` gate
+
+No new features. Since the week's "done when" was already met in
+Round 4, this round is hardening/closeout only: re-ran the full local
+gate suite on `main` with every `dist/` removed first (typecheck,
+lint, format:check, `test:coverage`, `pnpm -r build`) — all clean.
+Decided to keep `config.budgets.maxStepsPerRun` deferred (still unused
+outside the zod schema): it caps steps across a multi-batch _run_, and
+nothing in the runner spans multiple batches yet — that's the
+AI-planner orchestration loop, a later week's feature, not this one's.
+
+**Week 3 "done when" (`PLAN.md`) — both conditions met, checked
+against `main`:** see Round 4 above for the exact proof; re-confirmed
+holding on `main` at the tagged commit.
+
+**`v0.0.3`:** local gates green, GitHub Actions green on `main`.
+Tagged `v0.0.3` on the tip commit, message "Week 3: the Playwright
+browser adapter", pushed to `s1meer/probewright`.
+
 ## 2026-12-27
 
 Week 2, Day 3 prerequisite: three scoped fixes to `parseQaFile` (fence
