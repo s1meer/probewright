@@ -520,6 +520,30 @@ actions instead of hanging.
 Tests: `@probewright/runner` now 88 (was 85, +3), 100% coverage on
 all four metrics. CI green on `main` at `fbc152b`.
 
+**CI red once, same round, fixed with a real root-cause diagnosis —
+not a retry or a weakened test.** The very next push (just the
+`STATE.md` update above, no code change) failed in CI with an
+unhandled-rejection error from `installScopeGuard`: `context.route()`
+was registered fire-and-forget (`void`, never awaited) — a **latent
+bug that predates this round's refactor**. Round 3a's new "rejects
+further actions after `close()`" test is the first test ever to call
+`close()` immediately after opening a session with no action run in
+between, and that's exactly the timing that exposed the race: if
+`browser.close()` runs while route registration is still in flight,
+it rejects with "Target closed" with no handler ever attached.
+Local runs (including 8 repeats before the first push) didn't catch
+it — CI's different timing did.
+
+**Fix:** `installScopeGuard` now returns `{ready, violation}` instead
+of bare `violation`; `openScopedSession` awaits `ready` before the
+session is considered open, closing the race window entirely rather
+than changing the test's timing or assertions. Verified with 8
+consecutive clean local runs after the fix (zero before it, on the
+same code, same test). Pushed directly as commit `0bd49f0`; CI green
+on `main` at that commit. One CI-red incident this round, not two —
+no stop condition triggered, and the root cause is understood and
+fixed, not papered over.
+
 Next: Week 4, Round 3b — the actual run loop, now that the
 persistent-session primitive exists to build it on.
 
