@@ -544,8 +544,75 @@ on `main` at that commit. One CI-red incident this round, not two —
 no stop condition triggered, and the root cause is understood and
 fixed, not papered over.
 
-Next: Week 4, Round 3b — the actual run loop, now that the
-persistent-session primitive exists to build it on.
+## Week 4, Round 3b (2027-01-01): the run loop — models now drive the runner
+
+`packages/runner/src/driveTest.ts`'s `driveQaTest` drives a `QaTest`'s
+`steps[].text` through a `ModelAdapter` one at a time:
+
+1. Resolve non-secret `{{vars}}` in the instruction (secrets stay as
+   literal `{{NAME}}` tokens — the model only ever sees the name).
+2. Ask the model for one action; parse the reply through the
+   **existing** strict `parseActions` (no new parser, no leniency) —
+   one retry with the parse error on failure, then fail the step.
+3. Gate the parsed action through the **existing** `checkBatch`
+   (batch of one) before it ever reaches the browser.
+4. Resolve a `{{NAME}}` secret placeholder to the real
+   `process.env[NAME]` value **only now** — after parsing, right
+   before execution, never earlier, never sent to the model.
+5. Run it on the Round 3a persistent session — the scope guard from
+   Week 3/4 Round 1 sits in front of this automatically, unchanged.
+
+Budgets: `maxStepsPerRun` checked before each step; `maxTokensPerRun`/
+`maxCostUsd` accumulated from the model's own reported usage after
+each call. `maxCostUsd` requires the new optional
+`costPerInputTokenUsd`/`costPerOutputTokenUsd` price fields on a
+model config (`packages/core/src/config.ts`, purely additive) — if
+the cap is set without them, it fails closed with a clear error
+rather than silently not enforcing it.
+
+Element collection for the model's page context is split into a thin
+browser-context `$$eval` (pure field extraction, no branching — V8
+coverage structurally cannot instrument code that runs inside the
+browser, same root cause as `types.ts`'s 0/0, just with real
+statements this time, so keeping the callback minimal keeps that
+unavoidable gap small) and `accessibleName`, a plain Node-side
+function holding the actual label/aria-label/placeholder/textContent
+fallback logic — fully unit tested directly, six cases.
+
+**This is where "AI models drive the runner" actually becomes true,
+not just plumbing**: `examples/login.qa.md`'s real 4 steps — parsed
+with the project's own parser, no test-only shortcuts — drive through
+the fake provider against the live demo app and land on `/dashboard`
+with the correct welcome banner. Also proven, not just asserted: the
+real secret value never reaches the model at any point (a spy model
+captures every instruction and full request payload; none contain
+it), budget enforcement actually stops a run (steps/tokens/cost, each
+with a dedicated test), the one-retry-then-fail parse path works in
+both directions (recovers once, fails clearly after exhausting it),
+an off-scope action from the model is gated before touching the
+browser, and three distinct secret-fill-misuse shapes (no placeholder,
+unknown name, unset env var) each fail with a specific, named error.
+
+Built and reviewed by the Orchestrator directly (both OpenCode roles
+remain capped). Tests: `@probewright/runner` now 108 (was 88, +20),
+97.75% coverage aggregate (floor is ≥95% for this layer; `driveTest.ts`
+itself is 92.65% — the unavoidable `$$eval` gap accounts for all of
+the shortfall from 100%, confirmed by reading the uncovered line
+range). Core now 201 (+8 for the new model-price config tests), still
+100%. CI green on `main` at `d4ec3d0` on the first run — no red this
+round.
+
+**Scope decisions made explicitly, not by accident:** only
+`test.steps[].text` is driven this round — `Expect:` lines and
+`rule:` lines are not yet converted into model-driven actions (the
+`extracted`-value state needed to make extract→assert work across
+separate model-driven steps would need session-level persistence,
+which exists now after Round 3a, but wiring Expects through the
+model is still future work, not claimed as done here).
+
+Next: Week 4, Round 4 — secret redaction hardening (a grep-based test
+across traces/prompts), confirming CI needs no real key, and the
+manual `pnpm run demo:ai` script.
 
 See `PLAN.md` for the full 10-week schedule, `AGENTS.md` for the team
 setup, and `JOURNAL.md` for day-by-day detail.
