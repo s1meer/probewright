@@ -201,6 +201,44 @@ describe('driveQaTest', () => {
   );
 
   it(
+    'refuses the second call before making it, projecting from the first call and never overshooting maxTokensPerRun',
+    async () => {
+      // Each fake-adapter call reports 10 input + 5 output = 15 tokens.
+      // Capping at 20 means a second call (projected 15 + 15 = 30) must be
+      // refused before it happens, not after.
+      const tightConfig = parseQaConfig({
+        ...config,
+        budgets: {
+          maxStepsPerRun: 40,
+          maxActionsPerBatch: 8,
+          maxTokensPerRun: 20,
+        },
+      });
+      const qaFile = parseQaFile(readLoginQaFile(), {
+        knownRuleNames: new Set(['credentials-not-logged']),
+      });
+      const test = qaFile.tests[0]!;
+      const spyModel: ModelAdapter = {
+        generate: vi.fn((request: ModelRequest) => fakeModel.generate(request)),
+      };
+
+      await expect(
+        driveQaTest({
+          test,
+          frontMatter: qaFile.frontMatter,
+          config: tightConfig,
+          session,
+          model: spyModel,
+        }),
+      ).rejects.toThrow(
+        /exceeded maxTokensPerRun \(20\): the next call is projected to use 30 total, based on the last call's usage/,
+      );
+      expect(spyModel.generate).toHaveBeenCalledTimes(1);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
     'stops the run when maxModelCallsPerRun is exceeded',
     async () => {
       const tightConfig = parseQaConfig({
@@ -333,6 +371,52 @@ describe('driveQaTest', () => {
           model: fakeModel,
         }),
       ).rejects.toThrow(/maxCostUsd/);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'refuses the second call before making it, projecting cost from the first call and never overshooting maxCostUsd',
+    async () => {
+      // One fake-adapter call costs 10*0.00001 + 5*0.00001 = $0.00015.
+      // Capping at $0.0002 means a second call (projected $0.00015 * 2 =
+      // $0.0003) must be refused before it happens, not after.
+      const tightConfig = parseQaConfig({
+        ...config,
+        budgets: {
+          maxStepsPerRun: 40,
+          maxActionsPerBatch: 8,
+          maxCostUsd: 0.0002,
+        },
+        models: {
+          ...config.models,
+          planner: {
+            ...config.models.planner,
+            costPerInputTokenUsd: 0.00001,
+            costPerOutputTokenUsd: 0.00001,
+          },
+        },
+      });
+      const qaFile = parseQaFile(readLoginQaFile(), {
+        knownRuleNames: new Set(['credentials-not-logged']),
+      });
+      const test = qaFile.tests[0]!;
+      const spyModel: ModelAdapter = {
+        generate: vi.fn((request: ModelRequest) => fakeModel.generate(request)),
+      };
+
+      await expect(
+        driveQaTest({
+          test,
+          frontMatter: qaFile.frontMatter,
+          config: tightConfig,
+          session,
+          model: spyModel,
+        }),
+      ).rejects.toThrow(
+        /exceeded maxCostUsd \(0\.0002\): the next call is projected to cost \$0\.0003\d*, based on the last call's usage/,
+      );
+      expect(spyModel.generate).toHaveBeenCalledTimes(1);
     },
     TIMEOUT_MS,
   );

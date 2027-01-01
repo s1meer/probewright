@@ -55,6 +55,10 @@ export async function driveQaTest(
     outputTokens: 0,
     costUsd: 0,
   };
+  // Persists across steps (unlike the per-step StepContext) so the next
+  // step's first call can still be projected from the last step's last
+  // call, not just within a single step's retry.
+  const lastCallUsage: LastCallUsage = {};
 
   for (const step of test.steps) {
     if (state.stepsRun >= config.budgets.maxStepsPerRun) {
@@ -69,11 +73,17 @@ export async function driveQaTest(
       session,
       model,
       state,
+      lastCallUsage,
     });
     state.stepsRun += 1;
   }
 
   return state;
+}
+
+interface LastCallUsage {
+  inputTokens?: number;
+  outputTokens?: number;
 }
 
 interface StepContext {
@@ -83,6 +93,7 @@ interface StepContext {
   session: ScopedSession;
   model: ModelAdapter;
   state: DriveTestResult;
+  lastCallUsage: LastCallUsage;
 }
 
 const STEP_MARKER_PATTERN = /^(?:\d+\.|-)\s+/;
@@ -140,6 +151,7 @@ async function callModel(
   ctx: StepContext,
 ): Promise<string> {
   checkModelCallBudget(ctx);
+  checkProjectedTokenAndCostBudget(ctx);
   const elements = await collectElements(ctx.session.page);
   const request: ModelRequest = {
     instruction,
@@ -154,6 +166,8 @@ async function callModel(
   ctx.state.modelCalls += 1;
   ctx.state.inputTokens += reply.usage.inputTokens;
   ctx.state.outputTokens += reply.usage.outputTokens;
+  ctx.lastCallUsage.inputTokens = reply.usage.inputTokens;
+  ctx.lastCallUsage.outputTokens = reply.usage.outputTokens;
   checkTokenAndCostBudget(ctx);
   return reply.text;
 }
@@ -165,6 +179,55 @@ function checkModelCallBudget(ctx: StepContext): void {
     ctx.state.modelCalls >= maxModelCallsPerRun
   ) {
     throw new Error(`exceeded maxModelCallsPerRun (${maxModelCallsPerRun})`);
+  }
+}
+
+// Best-effort, run before every call starting with the second one: project
+// this call's usage from the last call's *actual* usage and refuse to make
+// a call very likely to push the run over budget, rather than spending on
+// it first and discovering that after (review/2027-01-01-week4-review.md,
+// finding M2). Can't run before the very first call — there's nothing to
+// project from yet, so that one is still only caught by the existing
+// post-call checkTokenAndCostBudget below, unchanged. And because it's a
+// projection rather than a guarantee (a call can always use more than the
+// last one did), checkTokenAndCostBudget stays as the real backstop in
+// every case, not just the first.
+function checkProjectedTokenAndCostBudget(ctx: StepContext): void {
+  const { inputTokens: lastInput, outputTokens: lastOutput } =
+    ctx.lastCallUsage;
+  if (lastInput === undefined || lastOutput === undefined) {
+    return;
+  }
+  const { budgets } = ctx.config;
+  if (budgets.maxTokensPerRun !== undefined) {
+    const projected =
+      ctx.state.inputTokens + ctx.state.outputTokens + lastInput + lastOutput;
+    if (projected > budgets.maxTokensPerRun) {
+      throw new Error(
+        `exceeded maxTokensPerRun (${budgets.maxTokensPerRun}): the next call is projected to use ${projected} total, based on the last call's usage`,
+      );
+    }
+  }
+  if (budgets.maxCostUsd !== undefined) {
+    const planner = ctx.config.models.planner;
+    // No missing-price-config check here (unlike checkTokenAndCostBudget
+    // below): if that misconfiguration exists, the post-call check after
+    // the very first call already throws before a second call is ever
+    // attempted, so this function never runs with maxCostUsd set and the
+    // price fields missing — re-validating it here would be unreachable.
+    if (
+      planner.costPerInputTokenUsd !== undefined &&
+      planner.costPerOutputTokenUsd !== undefined
+    ) {
+      const projectedCost =
+        (ctx.state.inputTokens + lastInput) * planner.costPerInputTokenUsd +
+        (ctx.state.outputTokens + lastOutput) * planner.costPerOutputTokenUsd;
+      if (projectedCost > budgets.maxCostUsd) {
+        throw new Error(
+          `exceeded maxCostUsd (${budgets.maxCostUsd}): the next call is projected to cost $${projectedCost.toFixed(6)}, based on the last call's usage`,
+        );
+      }
+    }
   }
 }
 
