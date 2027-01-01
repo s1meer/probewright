@@ -107,8 +107,13 @@ async function runOneAction(
               );
             }
             if (actual !== check.expected) {
+              // Never interpolate the real extracted/expected values here —
+              // either could be a secret the page happened to display (see
+              // Week 4 review finding H1). Report shape only: the variable
+              // name and the actual value's length, nothing that could
+              // itself be the leaked value.
               throw new Error(
-                `assertion failed: ${check.variable} expected ${JSON.stringify(check.expected)} but got ${JSON.stringify(actual)}`,
+                `assertion failed: ${check.variable} expected <redacted> but got <redacted, ${actual.length} chars>`,
               );
             }
             break;

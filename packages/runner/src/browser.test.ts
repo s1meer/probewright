@@ -492,7 +492,7 @@ describe('browser adapter', () => {
           config,
         ),
       ).rejects.toThrow(
-        'assertion failed: greeting expected "Goodbye" but got "Hello, alice@example.com"',
+        `assertion failed: greeting expected <redacted> but got <redacted, ${'Hello, alice@example.com'.length} chars>`,
       );
     },
     TIMEOUT_MS,

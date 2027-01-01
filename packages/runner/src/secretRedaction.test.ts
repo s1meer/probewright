@@ -18,7 +18,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as process from 'node:process';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { parseQaConfig, parseQaFile, type QaConfig } from '@probewright/core';
+import {
+  parseQaConfig,
+  parseQaFile,
+  type Action,
+  type QaConfig,
+} from '@probewright/core';
 import { createServer } from '@probewright/demo-app';
 import { launchBrowser, openScopedSession } from './browser.js';
 import { driveQaTest } from './driveTest.js';
@@ -56,6 +61,29 @@ function listen(server: http.Server): Promise<number> {
 function close(server: http.Server): Promise<void> {
   return new Promise((resolvePromise, reject) => {
     server.close((err) => (err ? reject(err) : resolvePromise()));
+  });
+}
+
+// Wraps the demo server with one extra route that echoes a value back as
+// visible page text — simulating a page that (accidentally or otherwise)
+// displays a secret, to exercise the value-equals-mismatch leak path
+// directly (Week 4 review finding H1) rather than just the fill/placeholder
+// path the other tests in this file already cover.
+function createEchoServer(echoValue: string): http.Server {
+  const demoServer = createServer();
+  const demoHandler = demoServer.listeners(
+    'request',
+  )[0] as http.RequestListener;
+  return http.createServer((req, res) => {
+    const { pathname } = new URL(req.url ?? '/', 'http://127.0.0.1');
+    if (pathname === '/echo') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(
+        `<!doctype html><html lang="en"><head><meta charset="utf-8" /><title>Echo</title></head><body><p id="echo">${echoValue}</p></body></html>`,
+      );
+      return;
+    }
+    demoHandler(req, res);
   });
 }
 
@@ -278,6 +306,62 @@ describe('secret redaction sweep', () => {
         expect(seen).not.toContain(otherSecret);
       }
       expect(stdio.captured.join('')).not.toContain(otherSecret);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'never leaks a secret through a failed value-equals assert on extracted page text: the thrown error, trace.json, or stdio',
+    async () => {
+      const echoServer = createEchoServer(testPassword);
+      const echoPort = await listen(echoServer);
+      const echoConfig = parseQaConfig({
+        ...config,
+        baseUrl: `http://127.0.0.1:${echoPort}`,
+      });
+      const traceDir = await mkdtemp(
+        join(tmpdir(), 'probewright-redact-assert-'),
+      );
+      const stdio = spyStdio();
+      try {
+        const actions: Action[] = [
+          { kind: 'navigate', url: `http://127.0.0.1:${echoPort}/echo` },
+          { kind: 'extract', ref: '#echo', as: 'leaked' },
+          {
+            kind: 'assert',
+            check: {
+              kind: 'value-equals',
+              variable: 'leaked',
+              expected: 'something-else',
+            },
+          },
+        ];
+
+        let caught: unknown;
+        try {
+          await runBatch({
+            actions,
+            config: echoConfig,
+            traceDir,
+            launchBrowser,
+          });
+        } catch (error) {
+          caught = error;
+        }
+
+        expect(caught).toBeInstanceOf(Error);
+        const message = (caught as Error).message;
+        expect(message).toContain('<redacted>');
+        expect(message).not.toContain(testPassword);
+
+        const traceText = await readFile(join(traceDir, 'trace.json'), 'utf8');
+        expect(traceText).not.toContain(testPassword);
+        expect(stdio.captured.join('')).not.toContain(testPassword);
+      } finally {
+        stdio.restore();
+        await rm(traceDir, { recursive: true, force: true });
+        await close(echoServer);
+      }
     },
     TIMEOUT_MS,
   );
