@@ -158,10 +158,47 @@ Tests: core now 188 (was 186, +2 for the new re-exports) at 100%
 coverage; `@probewright/runner` has 13 tests (index/trace/gate/run),
 100% coverage (requirement was ≥90%); demo-app unchanged (36, ~91%).
 
-Next: Week 3, Round 3 — browser adapter. Headless Chromium launch via
-Playwright, executing navigate/click/fill/select/press/wait against
-`@probewright/demo-app` on `127.0.0.1`. Risky (browser launch, network)
-— Reviewer research + review both apply.
+Week 3, Round 3 (2027-01-01) landed: real Playwright Chromium adapter.
+Added `packages/runner/src/browser.ts` — `runActionsOnPage(page,
+actions, config)` dispatches `navigate`/`click`/`fill`/`select`/
+`press`/`wait` against a real `Page`; every `navigate` re-checks
+`hostAllowed(action.url, config.scope.allowedHosts)` **before**
+`page.goto` as defense-in-depth on top of Round 2's pre-flight
+`checkBatch` gate (fails closed — throws `off-scope navigate: ...`,
+`page.goto` never reached). `assert`/`extract`/`done` throw `"<kind> not
+implemented until Week 3 Round 4"` — exhaustive switch, not a silent
+no-op. `launchBrowser` launches headless Chromium, opens one page,
+runs the actions, always `browser.close()`s in `finally`. Filled the
+seam Round 2 deliberately left open: `runBatch`'s accepted path now
+calls `options.launchBrowser(config, actions)` after writing the
+accepted trace — the two Round 2 tests that asserted it was never
+called on that path were flipped to assert it now is. Also re-exported
+`hostAllowed` from `@probewright/core`'s root, and added a
+`@probewright/demo-app` workspace devDependency + source-alias wiring
+(mirroring Round 2's `@probewright/core` alias) so runner tests boot
+the real demo server.
+
+Risky round — Reviewer researched first
+(`handoff/2027-01-01-research-3.md`: real DOM selectors per demo-app
+page, how to test `select` with no `<select>` anywhere in the demo app
+via `page.setContent` — no navigation, no host touched — and the
+`press`/`wait` test design) and reviewed after
+(`review/2027-01-01-reviewer-3.md`, local-only): **Verdict: merge**.
+One non-blocking note carried forward: the policy only checks explicit
+`navigate` actions, not off-host redirects or `click`-triggered
+navigation — future hardening, not this week's scope. My own review
+agreed and ran the full suite with `dist/` removed; CI green on `main`
+at `cdc7306` on the first run, including a real headless Chromium
+launch in GitHub Actions itself (no red this round).
+
+Tests: `@probewright/runner` now 26 (was 13, +13 for `browser.ts`),
+100% coverage on all four metrics (requirement ≥90%); core and
+demo-app unchanged (189, 36).
+
+Next: Week 3, Round 4 — `assert`/`extract`/`done` handling, secret
+`fill` never logged to `trace.json`, and a scripted login action list
+that logs in to the demo app end-to-end (the first half of Week 3's
+"done when"). Risky (browser, network, secrets).
 
 See `PLAN.md` for the full 10-week schedule, `AGENTS.md` for the team
 setup, and `JOURNAL.md` for day-by-day detail.
