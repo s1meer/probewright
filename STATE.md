@@ -392,10 +392,78 @@ longer applies — delete that bullet from future summaries of this
 area; only the multi-hop-chain-past-the-first-redirect and
 `ws:`/`wss:` gaps remain.
 
-Next: Week 4, Rounds 2+ — the model layer. Model adapter interface
-(`fake` + `anthropic` providers), the per-step run loop through the
-existing strict parser, secret redaction, CI fake-model wiring, and
-the manual `demo:ai` script. No per-round code written yet.
+## Week 4, Round 2 (2027-01-01): model adapter layer
+
+Not yet wired into the browser/execution pipeline (no `parseActions`,
+`runBatch`, or `launchBrowser` call anywhere in this round) — the
+adapter abstraction only.
+
+- `packages/runner/src/model/types.ts`: `ModelAdapter`/`ModelRequest`/
+  `ModelReply`/`ModelSettings`. `ModelRequest.pageBaseUrl` (named to
+  avoid colliding with a model config's own `baseUrl`, the API
+  endpoint) carries non-secret `{{vars}}` already resolved to literal
+  values; secrets are passed as names only (`secretNames`), never
+  values — structurally, there is no field a secret value could go
+  in. Both `ModelRequest`/`ModelReply` are documented as not safe to
+  log/trace as-is (future trace-logging rounds must log only
+  structured metadata).
+- `fakeAdapter.ts`: deterministic, no-network CI implementation.
+  Derives every value from the request (elements list by `type`/
+  `text`, `secretNames`, instruction text) rather than hardcoding the
+  real `login.qa.md`'s literal strings — proven by tests using
+  deliberately different values (`bob@other.test`, `#contact-email`,
+  `DEMO_PIN`, etc.). Throws clearly on an unrecognized instruction or
+  a missing element/secret match — never guesses.
+- `anthropicAdapter.ts`: new dependency `@anthropic-ai/sdk`. API key
+  read only from `PROBEWRIGHT_MODEL_API_KEY` (empty string treated as
+  unset), checked **before** constructing the client; always
+  `apiKey` passed explicitly, never the zero-arg constructor (so it
+  never silently picks up an ambient `ANTHROPIC_API_KEY`). System
+  prompt: raw JSON only, one Action, `{{NAME}}` placeholder (never a
+  real value) for any secret-requiring fill. SDK errors are caught
+  and rethrown as a fresh `Error` with no `cause` and nothing else
+  leaked — proven by a test that constructs a fake SDK error carrying
+  a realistic secret-looking string and asserts it's absent from the
+  rethrown error's message/cause/any property.
+- `createModelAdapter.ts`: factory on `settings.provider` (a
+  free-form string, unchanged in core's schema — `'ollama'` stays
+  representable for a later week even though unimplemented);
+  unrecognized provider throws clearly.
+- `config.ts`: two new optional `budgets` fields
+  (`maxTokensPerRun`/`maxCostUsd`), purely additive.
+- `packages/runner/vitest.config.ts`: coverage threshold raised to
+  95% (from 90%) per this week's floor for the runner/model layer.
+
+**No test makes a real network call** — `@anthropic-ai/sdk` is fully
+`vi.mock`'d in `anthropicAdapter.test.ts`, never touching the real
+module.
+
+**Review note:** OpenCode's Reviewer hit its free-usage cap mid-review
+on this round and stayed capped on retry (confirmed with a trivial
+probe). Asked the user how to proceed; they chose to have the
+Orchestrator review solo. I read every new/changed file myself,
+independently re-verified the one subtle bit (TypeScript 5.5+'s
+automatic type-predicate inference for `.filter(b => b.type ===
+'text').map(b => b.text)` over the SDK's `ContentBlock` union — ran
+`tsc --noEmit` myself rather than trusting the report), and ran the
+full local gate suite fresh before merging. No second-model sign-off
+on this round — noted here for transparency, not silently skipped.
+
+Tests: `@probewright/runner` now 85 (was 58, +27: `fakeAdapter.test.ts`
+×11, `anthropicAdapter.test.ts` ×13, `createModelAdapter.test.ts` ×3),
+100% coverage on all four metrics (`types.ts` reports 0/0 — pure
+interfaces, no runtime statements, not a gap). Core now 193 (+4 for
+the budget-field tests), 100%. Demo-app unchanged (38). CI green on
+`main` at `80f2625`.
+
+Next: Week 4, Round 3 — the run loop. Per-`QaStep`: model call →
+`parseActions` (strict, existing parser) → one retry with the parse
+error → scope-guard-protected `runBatch`/`launchBrowser` execution;
+secret placeholder substitution (the literal `{{NAME}}` string the
+adapter layer now emits) happens here, after parsing, before
+execution — the real secret value still never reaches the model.
+`maxStepsPerRun`/token/cost budget enforcement also wires in here,
+now that a run loop exists to enforce them against.
 
 See `PLAN.md` for the full 10-week schedule, `AGENTS.md` for the team
 setup, and `JOURNAL.md` for day-by-day detail.
