@@ -19,6 +19,7 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { parseQaConfig, type Action, type QaConfig } from '@probewright/core';
 import { createServer } from '@probewright/demo-app';
 import { launchBrowser, runActionsOnPage } from './browser.js';
+import { OffScopeRequestError } from './errors.js';
 import { runBatch, type RunBatchResult } from './run.js';
 
 const TIMEOUT_MS = 30_000;
@@ -784,6 +785,139 @@ describe('browser adapter', () => {
         expect(String(error.stack ?? '')).not.toContain(testPassword);
         const traceText = await readFile(join(traceDir, 'trace.json'), 'utf8');
         expect(traceText).not.toContain(testPassword);
+      } finally {
+        await rm(traceDir, { recursive: true, force: true });
+      }
+    },
+    TIMEOUT_MS,
+  );
+
+  async function expectOffScopeRejection(
+    actions: Action[],
+    expectedUrl: string,
+  ): Promise<void> {
+    const traceDir = await mkdtemp(join(tmpdir(), 'probewright-off-scope-'));
+    try {
+      let caught: unknown;
+      try {
+        await runBatch({ actions, config, traceDir, launchBrowser });
+      } catch (error) {
+        caught = error;
+      }
+
+      expect(caught).toBeInstanceOf(OffScopeRequestError);
+      const error = caught as OffScopeRequestError;
+      expect(error.name).toBe('OffScopeRequestError');
+      expect(error.url).toBe(expectedUrl);
+      expect(error.message).toBe(`off-scope request: ${expectedUrl}`);
+      expect(JSON.stringify(caught)).not.toContain(testPassword);
+
+      const tracePath = join(traceDir, 'trace.json');
+      const traceText = await readFile(tracePath, 'utf8');
+      expect(traceText).not.toContain(testPassword);
+      expect(traceText).toBe(
+        JSON.stringify(
+          {
+            batch: 'refused',
+            index: -1,
+            reason: `off-scope request: ${expectedUrl}`,
+          },
+          null,
+          2,
+        ) + '\n',
+      );
+      expect(JSON.parse(traceText)).toEqual({
+        batch: 'refused',
+        index: -1,
+        reason: `off-scope request: ${expectedUrl}`,
+      });
+    } finally {
+      await rm(traceDir, { recursive: true, force: true });
+    }
+  }
+
+  it(
+    'rejects an off-scope link click with OffScopeRequestError and a refused trace',
+    async () => {
+      await expectOffScopeRejection(
+        [
+          { kind: 'navigate', url: `http://127.0.0.1:${port}/nav-link` },
+          {
+            kind: 'click',
+            ref: '#off-scope-link',
+            why: 'Follow off-scope link',
+          },
+        ],
+        'https://evil.example/',
+      );
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'rejects a same-origin redirect to an off-scope host with OffScopeRequestError',
+    async () => {
+      await expectOffScopeRejection(
+        [
+          {
+            kind: 'navigate',
+            url: `http://127.0.0.1:${port}/redirect-off-scope`,
+          },
+        ],
+        'https://evil.example/',
+      );
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'rejects an off-scope popup with OffScopeRequestError and a refused trace',
+    async () => {
+      await expectOffScopeRejection(
+        [
+          { kind: 'navigate', url: `http://127.0.0.1:${port}/nav-popup` },
+          { kind: 'click', ref: '#popup-button', why: 'Open popup' },
+        ],
+        'https://evil.example/',
+      );
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'rejects an off-scope iframe with OffScopeRequestError and a refused trace',
+    async () => {
+      await expectOffScopeRejection(
+        [
+          {
+            kind: 'navigate',
+            url: `http://127.0.0.1:${port}/nav-iframe`,
+          },
+        ],
+        'https://evil.example/',
+      );
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'accepts an allowed same-origin redirect',
+    async () => {
+      const traceDir = await mkdtemp(join(tmpdir(), 'probewright-redirect-'));
+      try {
+        const result = await runBatch({
+          actions: [
+            { kind: 'navigate', url: `http://127.0.0.1:${port}/dashboard` },
+          ],
+          config,
+          traceDir,
+          launchBrowser,
+        });
+
+        expect(result.status).toBe('accepted');
+        expect(JSON.parse(await readFile(result.tracePath, 'utf8'))).toEqual({
+          batch: 'accepted',
+        });
       } finally {
         await rm(traceDir, { recursive: true, force: true });
       }

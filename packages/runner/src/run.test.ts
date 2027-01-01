@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { parseQaConfig, type Action, type QaConfig } from '@probewright/core';
+import { OffScopeRequestError } from './errors.js';
 import { runBatch } from './run.js';
 
 let baseDir: string;
@@ -236,5 +237,79 @@ describe('runBatch', () => {
       }),
     ).rejects.toThrow();
     expect(launchBrowser).not.toHaveBeenCalled();
+  });
+
+  it('rewrites the accepted trace to refused on an OffScopeRequestError', async () => {
+    const traceDir = join(baseDir, 'traces');
+    const config = makeConfig();
+    const actions: Action[] = [
+      { kind: 'navigate', url: 'https://app.example.com/login' },
+    ];
+    const thrown = new OffScopeRequestError(
+      'https://evil.example/',
+      'off-scope request: https://evil.example/',
+    );
+    const launchBrowser = vi.fn(async () => {
+      throw thrown;
+    });
+
+    await expect(
+      runBatch({ actions, config, traceDir, launchBrowser }),
+    ).rejects.toBe(thrown);
+    expect(await readTrace(join(traceDir, 'trace.json'))).toEqual({
+      batch: 'refused',
+      index: -1,
+      reason: 'off-scope request: https://evil.example/',
+    });
+    expect(await readFile(join(traceDir, 'trace.json'), 'utf8')).toBe(
+      JSON.stringify(
+        {
+          batch: 'refused',
+          index: -1,
+          reason: 'off-scope request: https://evil.example/',
+        },
+        null,
+        2,
+      ) + '\n',
+    );
+  });
+
+  it('leaves the accepted trace unchanged on an unrelated launch error', async () => {
+    const traceDir = join(baseDir, 'traces');
+    const config = makeConfig();
+    const actions: Action[] = [];
+    const thrown = new Error('ordinary action failure');
+    const launchBrowser = vi.fn(async () => {
+      throw thrown;
+    });
+
+    await expect(
+      runBatch({ actions, config, traceDir, launchBrowser }),
+    ).rejects.toBe(thrown);
+    expect(await readTrace(join(traceDir, 'trace.json'))).toEqual({
+      batch: 'accepted',
+    });
+    expect(await readFile(join(traceDir, 'trace.json'), 'utf8')).toBe(
+      JSON.stringify({ batch: 'accepted' }, null, 2) + '\n',
+    );
+  });
+
+  it('still rejects with the original violation if the trace rewrite fails', async () => {
+    const traceDir = join(baseDir, 'traces');
+    const config = makeConfig();
+    const actions: Action[] = [];
+    const thrown = new OffScopeRequestError(
+      'https://evil.example/',
+      'off-scope request: https://evil.example/',
+    );
+    const launchBrowser = vi.fn(async () => {
+      await rm(traceDir, { recursive: true, force: true });
+      await writeFile(traceDir, 'occupied');
+      throw thrown;
+    });
+
+    await expect(
+      runBatch({ actions, config, traceDir, launchBrowser }),
+    ).rejects.toBe(thrown);
   });
 });
