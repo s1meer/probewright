@@ -1,0 +1,629 @@
+import * as crypto from 'node:crypto';
+import * as http from 'node:http';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
+import { parseQaConfig, parseQaFile, type QaConfig } from '@probewright/core';
+import { createServer } from '@probewright/demo-app';
+import { openScopedSession, type ScopedSession } from './browser.js';
+import { accessibleName, driveQaTest } from './driveTest.js';
+import { createModelAdapter } from './model/createModelAdapter.js';
+import type { ModelAdapter, ModelRequest } from './model/types.js';
+
+const TIMEOUT_MS = 30_000;
+const testPassword = crypto.randomUUID();
+const userEmail = 'alice@example.com';
+
+const examplesDir = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  '../../../examples',
+);
+
+function readLoginQaFile(): string {
+  return readFileSync(resolve(examplesDir, 'login.qa.md'), 'utf8');
+}
+
+function listen(server: http.Server): Promise<number> {
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      if (address === null || typeof address === 'string') {
+        reject(new Error('unexpected server address'));
+        return;
+      }
+      resolve(address.port);
+    });
+  });
+}
+
+function close(server: http.Server): Promise<void> {
+  return new Promise((resolve, reject) => {
+    server.close((err) => (err ? reject(err) : resolve()));
+  });
+}
+
+describe('driveQaTest', () => {
+  let server: http.Server;
+  let port: number;
+  let config: QaConfig;
+  let session: ScopedSession;
+  let fakeModel: ModelAdapter;
+
+  beforeAll(() => {
+    fakeModel = createModelAdapter({ provider: 'fake', model: 'fake' });
+  });
+
+  beforeEach(async () => {
+    vi.stubEnv('DEMO_LOGIN_PASSWORD', testPassword);
+    vi.stubEnv('LOGIN_PASSWORD', testPassword);
+    server = createServer();
+    port = await listen(server);
+    config = parseQaConfig({
+      baseUrl: `http://127.0.0.1:${port}`,
+      scope: { allowedHosts: ['127.0.0.1'], authorizedBy: 'tester' },
+      budgets: { maxStepsPerRun: 40, maxActionsPerBatch: 8 },
+      models: {
+        planner: { provider: 'fake', model: 'fake' },
+        writer: { provider: 'fake', model: 'fake' },
+        judge: { provider: 'fake', model: 'fake' },
+      },
+    });
+    session = await openScopedSession(config);
+  }, TIMEOUT_MS);
+
+  afterEach(async () => {
+    await session.close();
+    await close(server);
+    vi.unstubAllEnvs();
+  }, TIMEOUT_MS);
+
+  it(
+    'drives examples/login.qa.md through the fake model and logs in',
+    async () => {
+      const qaFile = parseQaFile(readLoginQaFile(), {
+        knownRuleNames: new Set(['credentials-not-logged']),
+      });
+      const test = qaFile.tests[0]!;
+      expect(test.steps).toHaveLength(4);
+
+      const result = await driveQaTest({
+        test,
+        frontMatter: qaFile.frontMatter,
+        config,
+        session,
+        model: fakeModel,
+      });
+
+      expect(result.stepsRun).toBe(4);
+      expect(new URL(session.page.url()).pathname).toBe('/dashboard');
+      const banner = await session.page.textContent('#welcome-banner');
+      expect(banner).toContain(userEmail);
+      // The real secret never reached the model: fakeAdapter only ever
+      // sees secretNames, never a value, and the resolved real value only
+      // existed inside driveTest's own process, never serialized anywhere.
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'never sends the real secret value to the model',
+    async () => {
+      const seenInstructions: string[] = [];
+      const spyModel: ModelAdapter = {
+        async generate(request: ModelRequest) {
+          seenInstructions.push(request.instruction, JSON.stringify(request));
+          return fakeModel.generate(request);
+        },
+      };
+
+      const qaFile = parseQaFile(readLoginQaFile(), {
+        knownRuleNames: new Set(['credentials-not-logged']),
+      });
+      const test = qaFile.tests[0]!;
+
+      await driveQaTest({
+        test,
+        frontMatter: qaFile.frontMatter,
+        config,
+        session,
+        model: spyModel,
+      });
+
+      for (const seen of seenInstructions) {
+        expect(seen).not.toContain(testPassword);
+      }
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'stops the run with a clear error when maxStepsPerRun is exceeded',
+    async () => {
+      const tightConfig = parseQaConfig({
+        ...config,
+        budgets: { maxStepsPerRun: 2, maxActionsPerBatch: 8 },
+      });
+      const qaFile = parseQaFile(readLoginQaFile(), {
+        knownRuleNames: new Set(['credentials-not-logged']),
+      });
+      const test = qaFile.tests[0]!;
+
+      await expect(
+        driveQaTest({
+          test,
+          frontMatter: qaFile.frontMatter,
+          config: tightConfig,
+          session,
+          model: fakeModel,
+        }),
+      ).rejects.toThrow(/maxStepsPerRun/);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'stops the run when maxTokensPerRun is exceeded',
+    async () => {
+      const tightConfig = parseQaConfig({
+        ...config,
+        budgets: {
+          maxStepsPerRun: 40,
+          maxActionsPerBatch: 8,
+          maxTokensPerRun: 1,
+        },
+      });
+      const qaFile = parseQaFile(readLoginQaFile(), {
+        knownRuleNames: new Set(['credentials-not-logged']),
+      });
+      const test = qaFile.tests[0]!;
+
+      await expect(
+        driveQaTest({
+          test,
+          frontMatter: qaFile.frontMatter,
+          config: tightConfig,
+          session,
+          model: fakeModel,
+        }),
+      ).rejects.toThrow(/maxTokensPerRun/);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'throws a clear error when maxCostUsd is set without model prices',
+    async () => {
+      const tightConfig = parseQaConfig({
+        ...config,
+        budgets: {
+          maxStepsPerRun: 40,
+          maxActionsPerBatch: 8,
+          maxCostUsd: 1,
+        },
+      });
+      const qaFile = parseQaFile(readLoginQaFile(), {
+        knownRuleNames: new Set(['credentials-not-logged']),
+      });
+      const test = qaFile.tests[0]!;
+
+      await expect(
+        driveQaTest({
+          test,
+          frontMatter: qaFile.frontMatter,
+          config: tightConfig,
+          session,
+          model: fakeModel,
+        }),
+      ).rejects.toThrow(/maxCostUsd/);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'enforces maxCostUsd once model prices are configured',
+    async () => {
+      const tightConfig = parseQaConfig({
+        ...config,
+        budgets: {
+          maxStepsPerRun: 40,
+          maxActionsPerBatch: 8,
+          maxCostUsd: 0.000001,
+        },
+        models: {
+          ...config.models,
+          planner: {
+            ...config.models.planner,
+            costPerInputTokenUsd: 0.001,
+            costPerOutputTokenUsd: 0.001,
+          },
+        },
+      });
+      const qaFile = parseQaFile(readLoginQaFile(), {
+        knownRuleNames: new Set(['credentials-not-logged']),
+      });
+      const test = qaFile.tests[0]!;
+
+      await expect(
+        driveQaTest({
+          test,
+          frontMatter: qaFile.frontMatter,
+          config: tightConfig,
+          session,
+          model: fakeModel,
+        }),
+      ).rejects.toThrow(/maxCostUsd/);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'retries once on a parse failure, then succeeds',
+    async () => {
+      let calls = 0;
+      const flakyModel: ModelAdapter = {
+        async generate(request: ModelRequest) {
+          calls += 1;
+          if (calls === 1) {
+            return {
+              text: 'not valid json at all',
+              usage: { inputTokens: 1, outputTokens: 1 },
+            };
+          }
+          return fakeModel.generate(request);
+        },
+      };
+
+      const qaFile = parseQaFile(readLoginQaFile(), {
+        knownRuleNames: new Set(['credentials-not-logged']),
+      });
+      const test = qaFile.tests[0]!;
+      // Only drive the first step to keep this focused on the retry path.
+      const oneStepTest = { ...test, steps: test.steps.slice(0, 1) };
+
+      const result = await driveQaTest({
+        test: oneStepTest,
+        frontMatter: qaFile.frontMatter,
+        config,
+        session,
+        model: flakyModel,
+      });
+
+      expect(result.stepsRun).toBe(1);
+      expect(calls).toBe(2);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'fails the step after exhausting the one allowed retry',
+    async () => {
+      const alwaysBadModel: ModelAdapter = {
+        async generate() {
+          return {
+            text: 'still not json',
+            usage: { inputTokens: 1, outputTokens: 1 },
+          };
+        },
+      };
+
+      const qaFile = parseQaFile(readLoginQaFile(), {
+        knownRuleNames: new Set(['credentials-not-logged']),
+      });
+      const test = qaFile.tests[0]!;
+      const oneStepTest = { ...test, steps: test.steps.slice(0, 1) };
+
+      await expect(
+        driveQaTest({
+          test: oneStepTest,
+          frontMatter: qaFile.frontMatter,
+          config,
+          session,
+          model: alwaysBadModel,
+        }),
+      ).rejects.toThrow(/did not parse after one retry/);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'stops the run when the model emits an off-scope action',
+    async () => {
+      const maliciousModel: ModelAdapter = {
+        async generate() {
+          return {
+            text: JSON.stringify({
+              kind: 'navigate',
+              url: 'https://evil.example/',
+            }),
+            usage: { inputTokens: 1, outputTokens: 1 },
+          };
+        },
+      };
+
+      const qaFile = parseQaFile(readLoginQaFile(), {
+        knownRuleNames: new Set(['credentials-not-logged']),
+      });
+      const test = qaFile.tests[0]!;
+      const oneStepTest = { ...test, steps: test.steps.slice(0, 1) };
+
+      await expect(
+        driveQaTest({
+          test: oneStepTest,
+          frontMatter: qaFile.frontMatter,
+          config,
+          session,
+          model: maliciousModel,
+        }),
+      ).rejects.toThrow(/policy gate refused/);
+      expect(session.page.url()).toBe('about:blank');
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'throws a clear error when the model returns more than one action',
+    async () => {
+      const chattyModel: ModelAdapter = {
+        async generate() {
+          return {
+            text: JSON.stringify([
+              { kind: 'navigate', url: `http://127.0.0.1:${port}/login` },
+              { kind: 'navigate', url: `http://127.0.0.1:${port}/login` },
+            ]),
+            usage: { inputTokens: 1, outputTokens: 1 },
+          };
+        },
+      };
+
+      const qaFile = parseQaFile(readLoginQaFile(), {
+        knownRuleNames: new Set(['credentials-not-logged']),
+      });
+      const test = qaFile.tests[0]!;
+      const oneStepTest = { ...test, steps: test.steps.slice(0, 1) };
+
+      await expect(
+        driveQaTest({
+          test: oneStepTest,
+          frontMatter: qaFile.frontMatter,
+          config,
+          session,
+          model: chattyModel,
+        }),
+      ).rejects.toThrow(/expected exactly one action/);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'throws a clear error when a secret fill is not a {{NAME}} placeholder',
+    async () => {
+      const badSecretModel: ModelAdapter = {
+        async generate() {
+          return {
+            text: JSON.stringify({
+              kind: 'fill',
+              ref: '#password',
+              value: testPassword,
+              secret: true,
+            }),
+            usage: { inputTokens: 1, outputTokens: 1 },
+          };
+        },
+      };
+
+      const qaFile = parseQaFile(readLoginQaFile(), {
+        knownRuleNames: new Set(['credentials-not-logged']),
+      });
+      const test = qaFile.tests[0]!;
+      const oneStepTest = { ...test, steps: test.steps.slice(2, 3) };
+
+      await expect(
+        driveQaTest({
+          test: oneStepTest,
+          frontMatter: qaFile.frontMatter,
+          config,
+          session,
+          model: badSecretModel,
+        }),
+      ).rejects.toThrow(/did not use a \{\{NAME\}\} placeholder/);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'throws a clear error when a secret fill references an undeclared secret name',
+    async () => {
+      const wrongSecretModel: ModelAdapter = {
+        async generate() {
+          return {
+            text: JSON.stringify({
+              kind: 'fill',
+              ref: '#password',
+              value: '{{NOT_A_REAL_SECRET}}',
+              secret: true,
+            }),
+            usage: { inputTokens: 1, outputTokens: 1 },
+          };
+        },
+      };
+
+      const qaFile = parseQaFile(readLoginQaFile(), {
+        knownRuleNames: new Set(['credentials-not-logged']),
+      });
+      const test = qaFile.tests[0]!;
+      const oneStepTest = { ...test, steps: test.steps.slice(2, 3) };
+
+      await expect(
+        driveQaTest({
+          test: oneStepTest,
+          frontMatter: qaFile.frontMatter,
+          config,
+          session,
+          model: wrongSecretModel,
+        }),
+      ).rejects.toThrow(/unknown secret name/);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'throws a clear error when the declared secret env var is unset',
+    async () => {
+      vi.stubEnv('LOGIN_PASSWORD', '');
+      const secretFillModel: ModelAdapter = {
+        async generate() {
+          return {
+            text: JSON.stringify({
+              kind: 'fill',
+              ref: '#password',
+              value: '{{LOGIN_PASSWORD}}',
+              secret: true,
+            }),
+            usage: { inputTokens: 1, outputTokens: 1 },
+          };
+        },
+      };
+
+      const qaFile = parseQaFile(readLoginQaFile(), {
+        knownRuleNames: new Set(['credentials-not-logged']),
+      });
+      const test = qaFile.tests[0]!;
+      const oneStepTest = { ...test, steps: test.steps.slice(2, 3) };
+
+      await expect(
+        driveQaTest({
+          test: oneStepTest,
+          frontMatter: qaFile.frontMatter,
+          config,
+          session,
+          model: secretFillModel,
+        }),
+      ).rejects.toThrow(/secret env var not set/);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'drives a step with no frontMatter vars or secrets declared at all',
+    async () => {
+      // Exercises extractStringMap/extractStringArray's fallback branches
+      // (frontMatter has neither key) — a minimal test with no {{vars}}
+      // and no secrets, unlike login.qa.md which always has both.
+      const qaFile = parseQaFile(readLoginQaFile(), {
+        knownRuleNames: new Set(['credentials-not-logged']),
+      });
+      const loginTest = qaFile.tests[0]!;
+      const clickOnlyStep = loginTest.steps[3]!; // "Click the login button"
+      const minimalTest = { ...loginTest, steps: [clickOnlyStep] };
+
+      // The fake adapter's click path doesn't need a prior navigate/fill —
+      // it just needs a matching button element, which #login-button is
+      // once the session is on the login page.
+      await session.runAction({
+        kind: 'navigate',
+        url: `http://127.0.0.1:${port}/login`,
+      });
+
+      const result = await driveQaTest({
+        test: minimalTest,
+        frontMatter: {},
+        config,
+        session,
+        model: fakeModel,
+      });
+
+      expect(result.stepsRun).toBe(1);
+    },
+    TIMEOUT_MS,
+  );
+});
+
+describe('accessibleName', () => {
+  it('prefers non-empty label text', () => {
+    expect(
+      accessibleName({
+        ref: '#x',
+        tag: 'input',
+        labelText: '  Email  ',
+        ariaLabel: 'ignored',
+        placeholder: 'ignored',
+        textContent: 'ignored',
+      }),
+    ).toBe('Email');
+  });
+
+  it('falls back to aria-label when label text is empty', () => {
+    expect(
+      accessibleName({
+        ref: '#x',
+        tag: 'input',
+        labelText: '   ',
+        ariaLabel: 'Email address',
+        placeholder: 'ignored',
+        textContent: 'ignored',
+      }),
+    ).toBe('Email address');
+  });
+
+  it('falls back to aria-label when there is no label at all', () => {
+    expect(
+      accessibleName({
+        ref: '#x',
+        tag: 'input',
+        labelText: null,
+        ariaLabel: 'Email address',
+        placeholder: 'ignored',
+        textContent: 'ignored',
+      }),
+    ).toBe('Email address');
+  });
+
+  it('falls back to placeholder when there is no label or aria-label', () => {
+    expect(
+      accessibleName({
+        ref: '#x',
+        tag: 'input',
+        labelText: null,
+        ariaLabel: null,
+        placeholder: 'you@example.com',
+        textContent: 'ignored',
+      }),
+    ).toBe('you@example.com');
+  });
+
+  it('falls back to trimmed textContent when nothing else is present', () => {
+    expect(
+      accessibleName({
+        ref: '#x',
+        tag: 'button',
+        labelText: null,
+        ariaLabel: null,
+        placeholder: null,
+        textContent: '  Log in  ',
+      }),
+    ).toBe('Log in');
+  });
+
+  it('returns an empty string when nothing is present at all', () => {
+    expect(
+      accessibleName({
+        ref: '#x',
+        tag: 'div',
+        labelText: null,
+        ariaLabel: null,
+        placeholder: null,
+        textContent: null,
+      }),
+    ).toBe('');
+  });
+});

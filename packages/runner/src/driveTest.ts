@@ -1,0 +1,341 @@
+import type { Page } from 'playwright';
+import {
+  checkBatch,
+  parseActions,
+  type Action,
+  type QaConfig,
+  type QaTest,
+} from '@probewright/core';
+import type { ScopedSession } from './browser.js';
+import type {
+  ModelAdapter,
+  ModelElement,
+  ModelRequest,
+} from './model/types.js';
+
+const VAR_TOKEN_PATTERN = /\{\{([A-Za-z_][A-Za-z0-9_-]*)\}\}/g;
+const SECRET_PLACEHOLDER_PATTERN = /^\{\{([A-Za-z_][A-Za-z0-9_-]*)\}\}$/;
+
+export interface DriveTestOptions {
+  test: QaTest;
+  frontMatter: Record<string, unknown>;
+  config: QaConfig;
+  session: ScopedSession;
+  model: ModelAdapter;
+}
+
+export interface DriveTestResult {
+  stepsRun: number;
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: number;
+}
+
+// Drives a QaTest's steps through the model, one at a time: resolve
+// non-secret {{vars}} in the instruction text (never secrets — those stay
+// as {{NAME}} tokens the model sees only by name), ask the model for one
+// action, parse it through the existing strict parser (one retry with the
+// parse error on failure), gate it, resolve any {{NAME}} secret
+// placeholder to the real env value only now — after parsing, right
+// before execution — and run it on the persistent session. Only
+// test.steps[].text is driven this round; Expects and rule: lines are not
+// yet converted into model-driven actions (future work, not this week's
+// scope).
+export async function driveQaTest(
+  options: DriveTestOptions,
+): Promise<DriveTestResult> {
+  const { test, frontMatter, config, session, model } = options;
+  const vars = extractStringMap(frontMatter, 'vars');
+  const secretNames = extractStringArray(frontMatter, 'secrets');
+  const state: DriveTestResult = {
+    stepsRun: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    costUsd: 0,
+  };
+
+  for (const step of test.steps) {
+    if (state.stepsRun >= config.budgets.maxStepsPerRun) {
+      throw new Error(
+        `exceeded maxStepsPerRun (${config.budgets.maxStepsPerRun})`,
+      );
+    }
+    await driveOneStep(step.text, {
+      vars,
+      secretNames,
+      config,
+      session,
+      model,
+      state,
+    });
+    state.stepsRun += 1;
+  }
+
+  return state;
+}
+
+interface StepContext {
+  vars: Record<string, string>;
+  secretNames: string[];
+  config: QaConfig;
+  session: ScopedSession;
+  model: ModelAdapter;
+  state: DriveTestResult;
+}
+
+const STEP_MARKER_PATTERN = /^(?:\d+\.|-)\s+/;
+
+function stripStepMarker(text: string): string {
+  return text.replace(STEP_MARKER_PATTERN, '');
+}
+
+async function driveOneStep(
+  rawInstruction: string,
+  ctx: StepContext,
+): Promise<void> {
+  const instruction = resolveVars(stripStepMarker(rawInstruction), ctx.vars);
+
+  const firstReply = await callModel(instruction, undefined, ctx);
+  let actions: Action[];
+  try {
+    actions = parseReply(firstReply);
+  } catch (firstError) {
+    const parseError = describeError(firstError);
+    const retryReply = await callModel(
+      instruction,
+      { previousReply: firstReply, parseError },
+      ctx,
+    );
+    try {
+      actions = parseReply(retryReply);
+    } catch (secondError) {
+      throw new Error(
+        `model reply did not parse after one retry: ${describeError(secondError)}`,
+      );
+    }
+  }
+
+  if (actions.length !== 1) {
+    throw new Error(
+      `expected exactly one action from the model, got ${actions.length}`,
+    );
+  }
+  const rawAction = actions[0]!;
+
+  const gateResult = checkBatch(
+    [rawAction],
+    ctx.config.scope.allowedHosts,
+    ctx.config.budgets.maxActionsPerBatch,
+  );
+  if (!gateResult.ok) {
+    throw new Error(
+      `policy gate refused the model's action: ${gateResult.reason}`,
+    );
+  }
+
+  const resolvedAction = resolveSecretPlaceholder(rawAction, ctx.secretNames);
+
+  await ctx.session.runAction(resolvedAction);
+}
+
+async function callModel(
+  instruction: string,
+  retry: { previousReply: string; parseError: string } | undefined,
+  ctx: StepContext,
+): Promise<string> {
+  const elements = await collectElements(ctx.session.page);
+  const request: ModelRequest = {
+    instruction,
+    pageBaseUrl: ctx.config.baseUrl,
+    pageUrl: ctx.session.page.url(),
+    pageTitle: await ctx.session.page.title(),
+    elements,
+    secretNames: ctx.secretNames,
+    ...(retry ? { retry } : {}),
+  };
+  const reply = await ctx.model.generate(request);
+  ctx.state.inputTokens += reply.usage.inputTokens;
+  ctx.state.outputTokens += reply.usage.outputTokens;
+  checkTokenAndCostBudget(ctx);
+  return reply.text;
+}
+
+function checkTokenAndCostBudget(ctx: StepContext): void {
+  const { budgets } = ctx.config;
+  if (budgets.maxTokensPerRun !== undefined) {
+    const total = ctx.state.inputTokens + ctx.state.outputTokens;
+    if (total > budgets.maxTokensPerRun) {
+      throw new Error(
+        `exceeded maxTokensPerRun (${budgets.maxTokensPerRun}): used ${total}`,
+      );
+    }
+  }
+  if (budgets.maxCostUsd !== undefined) {
+    const planner = ctx.config.models.planner;
+    if (
+      planner.costPerInputTokenUsd === undefined ||
+      planner.costPerOutputTokenUsd === undefined
+    ) {
+      throw new Error(
+        'budgets.maxCostUsd is set but models.planner is missing costPerInputTokenUsd/costPerOutputTokenUsd',
+      );
+    }
+    ctx.state.costUsd =
+      ctx.state.inputTokens * planner.costPerInputTokenUsd +
+      ctx.state.outputTokens * planner.costPerOutputTokenUsd;
+    if (ctx.state.costUsd > budgets.maxCostUsd) {
+      throw new Error(
+        `exceeded maxCostUsd (${budgets.maxCostUsd}): spent $${ctx.state.costUsd.toFixed(6)}`,
+      );
+    }
+  }
+}
+
+function resolveVars(text: string, vars: Record<string, string>): string {
+  return text.replace(VAR_TOKEN_PATTERN, (match, name: string) => {
+    const value = vars[name];
+    // A token that isn't a declared var must be a declared secret (the
+    // parser already validated this at parse time) — leave it as the
+    // literal {{NAME}} string; that's a name reference, never a value,
+    // and telling the model which secret a step needs is the point.
+    return value !== undefined ? value : match;
+  });
+}
+
+function parseReply(text: string): Action[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch (error) {
+    throw new Error(`model reply is not valid JSON: ${describeError(error)}`);
+  }
+  return parseActions(parsed);
+}
+
+function describeError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function resolveSecretPlaceholder(
+  action: Action,
+  secretNames: string[],
+): Action {
+  if (action.kind !== 'fill' || action.secret !== true) {
+    return action;
+  }
+  const match = SECRET_PLACEHOLDER_PATTERN.exec(action.value);
+  if (!match) {
+    throw new Error(
+      `secret fill for ${action.ref} did not use a {{NAME}} placeholder`,
+    );
+  }
+  const name = match[1]!;
+  if (!secretNames.includes(name)) {
+    throw new Error(
+      `secret fill for ${action.ref} referenced an unknown secret name: ${name}`,
+    );
+  }
+  const value = process.env[name];
+  if (!value) {
+    throw new Error(`secret env var not set: ${name}`);
+  }
+  return { ...action, value };
+}
+
+function extractStringMap(
+  frontMatter: Record<string, unknown>,
+  key: string,
+): Record<string, string> {
+  const raw = frontMatter[key];
+  if (typeof raw !== 'object' || raw === null) {
+    return {};
+  }
+  const result: Record<string, string> = {};
+  for (const [name, value] of Object.entries(raw)) {
+    if (typeof value === 'string') {
+      result[name] = value;
+    }
+  }
+  return result;
+}
+
+function extractStringArray(
+  frontMatter: Record<string, unknown>,
+  key: string,
+): string[] {
+  const raw = frontMatter[key];
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  return raw.filter((value): value is string => typeof value === 'string');
+}
+
+// Raw per-element data the browser-side $$eval callback extracts — no
+// branching here, just field reads, so the callback stays as small as
+// possible (V8 coverage can't instrument code that runs inside the
+// browser context, so every statement in it is structurally uncounted —
+// same root cause as a pure .d.ts file, just with real statements this
+// time). The actual accessible-name decision logic lives in
+// accessibleName below, a plain Node-side function that's fully unit
+// tested directly.
+export interface RawElementInfo {
+  ref: string;
+  tag: string;
+  type?: string;
+  labelText: string | null;
+  ariaLabel: string | null;
+  placeholder: string | null;
+  textContent: string | null;
+}
+
+// Only elements with an id are collected — refs are always "#id". This
+// round's element collection matches how the demo app is built (every
+// interactive element has an id); synthesizing a selector for an id-less
+// element is future work, not this week's scope.
+async function collectRawElements(page: Page): Promise<RawElementInfo[]> {
+  return page.$$eval(
+    'input[id], button[id], a[id], select[id], textarea[id]',
+    (nodes) =>
+      nodes
+        .filter((element) => {
+          const rect = element.getBoundingClientRect();
+          return rect.width > 0 && rect.height > 0;
+        })
+        .map((element) => {
+          const id = element.id;
+          const label = document.querySelector(`label[for="${id}"]`);
+          return {
+            ref: `#${id}`,
+            tag: element.tagName.toLowerCase(),
+            type: element.getAttribute('type') ?? undefined,
+            labelText: label ? label.textContent : null,
+            ariaLabel: element.getAttribute('aria-label'),
+            placeholder: element.getAttribute('placeholder'),
+            textContent: element.textContent,
+          };
+        }),
+  );
+}
+
+export function accessibleName(info: RawElementInfo): string {
+  if (info.labelText && info.labelText.trim()) {
+    return info.labelText.trim();
+  }
+  if (info.ariaLabel) {
+    return info.ariaLabel;
+  }
+  if (info.placeholder) {
+    return info.placeholder;
+  }
+  return (info.textContent ?? '').trim();
+}
+
+async function collectElements(page: Page): Promise<ModelElement[]> {
+  const raw = await collectRawElements(page);
+  return raw.map((info) => ({
+    ref: info.ref,
+    tag: info.tag,
+    type: info.type,
+    text: accessibleName(info),
+  }));
+}

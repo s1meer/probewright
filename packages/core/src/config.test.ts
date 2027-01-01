@@ -87,6 +87,38 @@ describe('parseQaConfig defaults', () => {
       }),
     ).toThrow();
   });
+
+  it('parses model price fields when present, and omits them when absent', () => {
+    const withPrices = parseQaConfig({
+      ...base,
+      models: {
+        ...base.models,
+        planner: {
+          ...base.models.planner,
+          costPerInputTokenUsd: 0.000003,
+          costPerOutputTokenUsd: 0.000015,
+        },
+      },
+    });
+    expect(withPrices.models.planner.costPerInputTokenUsd).toBe(0.000003);
+    expect(withPrices.models.planner.costPerOutputTokenUsd).toBe(0.000015);
+
+    const withoutPrices = parseQaConfig(base);
+    expect(withoutPrices.models.planner.costPerInputTokenUsd).toBeUndefined();
+    expect(withoutPrices.models.planner.costPerOutputTokenUsd).toBeUndefined();
+  });
+
+  it('rejects a negative model price field', () => {
+    expect(() =>
+      parseQaConfig({
+        ...base,
+        models: {
+          ...base.models,
+          planner: { ...base.models.planner, costPerInputTokenUsd: -1 },
+        },
+      }),
+    ).toThrow();
+  });
 });
 
 describe('parseQaConfig failures', () => {

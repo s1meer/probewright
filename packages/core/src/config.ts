@@ -4,6 +4,10 @@ const modelSchema = z.object({
   provider: z.string().min(1),
   model: z.string().min(1),
   baseUrl: z.string().url().optional(),
+  /** USD price per input token for this model (optional; required to enforce budgets.maxCostUsd). */
+  costPerInputTokenUsd: z.number().nonnegative().optional(),
+  /** USD price per output token for this model (optional; required to enforce budgets.maxCostUsd). */
+  costPerOutputTokenUsd: z.number().nonnegative().optional(),
 });
 
 const scanSchema = z
