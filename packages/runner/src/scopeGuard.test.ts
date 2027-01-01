@@ -17,6 +17,7 @@ interface FakeResponse {
 
 interface FakeRoute {
   fetch: ReturnType<typeof vi.fn>;
+  fulfill: ReturnType<typeof vi.fn>;
   continue: ReturnType<typeof vi.fn>;
   abort: ReturnType<typeof vi.fn>;
 }
@@ -146,9 +147,19 @@ function makeRoute(
   });
   return {
     fetch,
+    fulfill: vi.fn(async () => {}),
     continue: vi.fn(async () => {}),
     abort: vi.fn(async () => {}),
   };
+}
+
+async function expectFulfilledWithPeek(route: FakeRoute): Promise<void> {
+  const peek = await route.fetch.mock.results[0]?.value;
+  expect(peek).toBeDefined();
+  expect(route.fulfill).toHaveBeenCalledOnce();
+  expect(route.fulfill).toHaveBeenCalledWith({ response: peek });
+  expect(route.continue).not.toHaveBeenCalled();
+  expect(route.abort).not.toHaveBeenCalled();
 }
 
 function makeRequest(
@@ -183,6 +194,7 @@ describe('installScopeGuard branch coverage', () => {
       await routeHandler(route, makeRequest(url));
       expect(route.continue).toHaveBeenCalledOnce();
       expect(route.abort).not.toHaveBeenCalled();
+      expect(route.fulfill).not.toHaveBeenCalled();
       expect(route.fetch).not.toHaveBeenCalled();
     }
 
@@ -192,63 +204,61 @@ describe('installScopeGuard branch coverage', () => {
       await routeHandler(route, makeRequest('https://evil.example/'));
       expect(route.abort).toHaveBeenCalledWith('blockedbyclient');
       expect(route.continue).not.toHaveBeenCalled();
+      expect(route.fulfill).not.toHaveBeenCalled();
       expect(route.fetch).not.toHaveBeenCalled();
     }
 
-    // Non-GET/HEAD methods skip the peek; GET and HEAD are peeked.
-    const postRoute = makeRoute();
-    await routeHandler(
-      postRoute,
-      makeRequest('http://allowed.test/submit', { method: 'POST' }),
-    );
-    expect(postRoute.fetch).not.toHaveBeenCalled();
-    expect(postRoute.continue).toHaveBeenCalledOnce();
-
+    // HEAD and POST go through the same unified peek-and-fulfill path.
     const headRoute = makeRoute();
     await routeHandler(
       headRoute,
       makeRequest('http://allowed.test/page', { method: 'HEAD' }),
     );
     expect(headRoute.fetch).toHaveBeenCalledWith({ maxRedirects: 0 });
-    expect(headRoute.continue).toHaveBeenCalledOnce();
+    await expectFulfilledWithPeek(headRoute);
 
-    // GET peek: 200 non-redirect -> continue.
+    const postRoute = makeRoute();
+    await routeHandler(
+      postRoute,
+      makeRequest('http://allowed.test/submit', { method: 'POST' }),
+    );
+    expect(postRoute.fetch).toHaveBeenCalledWith({ maxRedirects: 0 });
+    await expectFulfilledWithPeek(postRoute);
+
+    // GET peek: 200 non-redirect -> fulfill with the peeked response.
     const okPeek = makeRoute({ status: 200, headers: {} });
     await routeHandler(okPeek, makeRequest('http://allowed.test/page'));
     expect(okPeek.fetch).toHaveBeenCalledWith({ maxRedirects: 0 });
-    expect(okPeek.continue).toHaveBeenCalledOnce();
+    await expectFulfilledWithPeek(okPeek);
 
-    // GET peek: 400 with location is not in the 3xx range -> continue.
+    // GET peek: 400 with location is not in the 3xx range -> fulfill.
     const badRequestPeek = makeRoute({
       status: 400,
       headers: { location: 'https://evil.example/' },
     });
     await routeHandler(badRequestPeek, makeRequest('http://allowed.test/page'));
-    expect(badRequestPeek.continue).toHaveBeenCalledOnce();
-    expect(badRequestPeek.abort).not.toHaveBeenCalled();
+    await expectFulfilledWithPeek(badRequestPeek);
 
-    // GET peek: 3xx without location -> continue.
+    // GET peek: 3xx without location -> fulfill.
     const noLocationPeek = makeRoute({ status: 302, headers: {} });
     await routeHandler(noLocationPeek, makeRequest('http://allowed.test/page'));
-    expect(noLocationPeek.continue).toHaveBeenCalledOnce();
+    await expectFulfilledWithPeek(noLocationPeek);
 
-    // GET peek: 3xx with in-scope relative location -> continue.
+    // GET peek: 3xx with in-scope relative location -> fulfill.
     const inScopePeek = makeRoute({
       status: 302,
       headers: { location: '/dashboard' },
     });
     await routeHandler(inScopePeek, makeRequest('https://allowed.test/login'));
-    expect(inScopePeek.continue).toHaveBeenCalledOnce();
-    expect(inScopePeek.abort).not.toHaveBeenCalled();
+    await expectFulfilledWithPeek(inScopePeek);
 
-    // GET peek: 3xx to a non-http(s) location -> continue.
+    // GET peek: 3xx to a non-http(s) location -> fulfill.
     const nonHttpPeek = makeRoute({
       status: 302,
       headers: { location: 'javascript:void(0)' },
     });
     await routeHandler(nonHttpPeek, makeRequest('http://allowed.test/page'));
-    expect(nonHttpPeek.continue).toHaveBeenCalledOnce();
-    expect(nonHttpPeek.abort).not.toHaveBeenCalled();
+    await expectFulfilledWithPeek(nonHttpPeek);
 
     // GET peek: 3xx to an off-scope location -> abort before following.
     const offScopePeek = makeRoute({
@@ -259,17 +269,22 @@ describe('installScopeGuard branch coverage', () => {
       offScopePeek,
       makeRequest('http://allowed.test/redirect'),
     );
+    expect(offScopePeek.fetch).toHaveBeenCalledWith({ maxRedirects: 0 });
     expect(offScopePeek.abort).toHaveBeenCalledWith('blockedbyclient');
     expect(offScopePeek.continue).not.toHaveBeenCalled();
+    expect(offScopePeek.fulfill).not.toHaveBeenCalled();
 
-    // Handler swallows continue/abort rejections.
+    // Handler swallows continue/fulfill/abort rejections.
     const failingContinue = makeRoute();
     failingContinue.continue.mockRejectedValueOnce(new Error('Target closed'));
     await expect(
-      routeHandler(
-        failingContinue,
-        makeRequest('http://allowed.test/page', { method: 'POST' }),
-      ),
+      routeHandler(failingContinue, makeRequest('data:text/html,ok')),
+    ).resolves.toBeUndefined();
+
+    const failingFulfill = makeRoute();
+    failingFulfill.fulfill.mockRejectedValueOnce(new Error('Target closed'));
+    await expect(
+      routeHandler(failingFulfill, makeRequest('http://allowed.test/page')),
     ).resolves.toBeUndefined();
 
     const failingAbort = makeRoute();
@@ -307,18 +322,22 @@ describe('installScopeGuard branch coverage', () => {
     popupFrameHandler?.(harness.otherFrame);
   });
 
-  it('fails closed when a GET peek throws', async () => {
+  it('fails closed when a GET or POST peek throws', async () => {
     const routeHandler = await loadGuard();
-    const route = makeRoute(new Error('peek failed'));
 
-    await routeHandler(
-      route,
-      makeRequest('http://allowed.test/page', { method: 'GET' }),
-    );
+    for (const method of ['GET', 'POST']) {
+      const route = makeRoute(new Error('peek failed'));
 
-    expect(route.fetch).toHaveBeenCalledWith({ maxRedirects: 0 });
-    expect(route.abort).toHaveBeenCalledWith('blockedbyclient');
-    expect(route.continue).not.toHaveBeenCalled();
+      await routeHandler(
+        route,
+        makeRequest('http://allowed.test/page', { method }),
+      );
+
+      expect(route.fetch).toHaveBeenCalledWith({ maxRedirects: 0 });
+      expect(route.abort).toHaveBeenCalledWith('blockedbyclient');
+      expect(route.continue).not.toHaveBeenCalled();
+      expect(route.fulfill).not.toHaveBeenCalled();
+    }
   });
 
   it('blocks a non-navigation GET whose redirect target is off-scope', async () => {
@@ -339,34 +358,68 @@ describe('installScopeGuard branch coverage', () => {
     expect(route.fetch).toHaveBeenCalledWith({ maxRedirects: 0 });
     expect(route.abort).toHaveBeenCalledWith('blockedbyclient');
     expect(route.continue).not.toHaveBeenCalled();
+    expect(route.fulfill).not.toHaveBeenCalled();
   });
 
-  it('checks a POST URL but intentionally does not peek its redirect target', async () => {
-    // Residual gap (documented in done.md): POST/PUT/etc. are not peeked
-    // because an out-of-band peek would duplicate side effects such as a
-    // login submission. Their own URL is still host-checked; only a
-    // non-GET/HEAD request's redirect target is left unverified here.
+  it('aborts a POST whose own URL is off-scope without peeking or fulfilling', async () => {
     const routeHandler = await loadGuard();
+    const route = makeRoute();
 
-    const offScopePost = makeRoute();
     await routeHandler(
-      offScopePost,
+      route,
       makeRequest('https://evil.example/submit', { method: 'POST' }),
     );
-    expect(offScopePost.abort).toHaveBeenCalledWith('blockedbyclient');
-    expect(offScopePost.continue).not.toHaveBeenCalled();
-    expect(offScopePost.fetch).not.toHaveBeenCalled();
 
-    const redirectingPost = makeRoute({
+    expect(route.abort).toHaveBeenCalledWith('blockedbyclient');
+    expect(route.fetch).not.toHaveBeenCalled();
+    expect(route.continue).not.toHaveBeenCalled();
+    expect(route.fulfill).not.toHaveBeenCalled();
+  });
+
+  it('blocks a POST to an in-scope URL whose peeked response redirects off-scope', async () => {
+    const routeHandler = await loadGuard();
+    const route = makeRoute({
       status: 302,
       headers: { location: 'https://evil.example/' },
     });
+
     await routeHandler(
-      redirectingPost,
+      route,
       makeRequest('http://allowed.test/login', { method: 'POST' }),
     );
-    expect(redirectingPost.fetch).not.toHaveBeenCalled();
-    expect(redirectingPost.continue).toHaveBeenCalledOnce();
-    expect(redirectingPost.abort).not.toHaveBeenCalled();
+
+    expect(route.fetch).toHaveBeenCalledWith({ maxRedirects: 0 });
+    expect(route.abort).toHaveBeenCalledWith('blockedbyclient');
+    expect(route.fulfill).not.toHaveBeenCalled();
+    expect(route.continue).not.toHaveBeenCalled();
+  });
+
+  it('fulfills a POST to an in-scope URL whose peeked response redirects in-scope', async () => {
+    const routeHandler = await loadGuard();
+    const route = makeRoute({
+      status: 302,
+      headers: { location: '/dashboard' },
+    });
+
+    await routeHandler(
+      route,
+      makeRequest('http://allowed.test/login', { method: 'POST' }),
+    );
+
+    expect(route.fetch).toHaveBeenCalledWith({ maxRedirects: 0 });
+    await expectFulfilledWithPeek(route);
+  });
+
+  it('fulfills a POST to an in-scope URL whose peeked response is not a redirect', async () => {
+    const routeHandler = await loadGuard();
+    const route = makeRoute({ status: 200, headers: {} });
+
+    await routeHandler(
+      route,
+      makeRequest('http://allowed.test/submit', { method: 'POST' }),
+    );
+
+    expect(route.fetch).toHaveBeenCalledWith({ maxRedirects: 0 });
+    await expectFulfilledWithPeek(route);
   });
 });

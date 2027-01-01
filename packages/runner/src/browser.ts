@@ -201,6 +201,7 @@ function installScopeGuard(
     watchPage(page);
   }
 
+  // Tradeoff: responses are buffered and non-streaming (an SSE/long-poll response would hang until the fetch timeout, then fail closed) — acceptable for this QA runner's small, same-origin HTML pages, not safe to assume for arbitrary apps with large downloads or streaming responses.
   void context.route('**/*', async (route, request) => {
     try {
       const requestUrl = isHttpUrl(request.url());
@@ -213,19 +214,11 @@ function installScopeGuard(
         await route.abort('blockedbyclient');
         return;
       }
-      // The request's own URL is in scope. For GET/HEAD requests, peek at
-      // whether it is a redirect to an off-scope target before letting the
-      // browser follow it — applies to every GET/HEAD request, not just
-      // navigations, since any resource type can redirect. POST and other
-      // body-bearing methods are NOT peeked (peeking would re-send the
-      // request out-of-band, duplicating side effects like a login
-      // submission) — a non-GET/HEAD request whose redirect target is
-      // off-scope is a documented residual gap, not fixed here.
-      const method = request.method();
-      if (method !== 'GET' && method !== 'HEAD') {
-        await route.continue();
-        return;
-      }
+      // One unified path for every method: peek once without following
+      // redirects, then either block an off-scope redirect target or hand
+      // the browser the response we already fetched. Never call
+      // route.continue() after the peek — that would re-send the request
+      // and duplicate side effects like a login submission.
       let peek;
       try {
         peek = await route.fetch({ maxRedirects: 0 });
@@ -244,16 +237,19 @@ function installScopeGuard(
           target &&
           !hostAllowed(target.toString(), config.scope.allowedHosts)
         ) {
+          // The request to the in-scope URL already happened once as part
+          // of this peek; we prevent the browser from following to the
+          // off-scope host.
           reportViolation(target.toString());
           await route.abort('blockedbyclient');
           return;
         }
       }
-      await route.continue();
+      await route.fulfill({ response: peek });
     } catch {
       // Route handler must never produce an unhandled rejection —
-      // e.g. route.continue()/abort() can reject with "Target
-      // closed" once browser.close() races in after a violation.
+      // e.g. route.fulfill()/abort() can reject with "Target closed" once
+      // browser.close() races in after a violation.
     }
   });
 
