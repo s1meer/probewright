@@ -52,6 +52,53 @@ describe('browser adapter', () => {
   let browser: Browser;
   let config: QaConfig;
   const pages: Page[] = [];
+  let loginSetCookieResponses = 0;
+  let loginPageResponses = 0;
+
+  function createTestServer(): http.Server {
+    const demoServer = createServer();
+    const demoHandler = demoServer.listeners('request')[0];
+    if (demoHandler === undefined) {
+      throw new Error('demo server request handler missing');
+    }
+    return http.createServer((req, res) => {
+      const { pathname } = new URL(req.url ?? '/', 'http://127.0.0.1');
+      if (req.method === 'GET' && pathname === '/post-redirect-form') {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(`<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>POST off-scope redirect</title>
+</head>
+<body>
+  <form method="post" action="/redirect-off-scope">
+    <button type="submit" id="post-redirect-button">Submit</button>
+  </form>
+</body>
+</html>
+`);
+        return;
+      }
+      if (
+        pathname === '/login' &&
+        (req.method === 'GET' || req.method === 'POST')
+      ) {
+        res.on('finish', () => {
+          // The demo login's success response is the 302 that sets the
+          // session cookie; observing it server-side is equivalent to
+          // watching Set-Cookie responses via page.on('response').
+          if (req.method === 'POST' && res.statusCode === 302) {
+            loginSetCookieResponses += 1;
+          }
+          if (req.method === 'GET') {
+            loginPageResponses += 1;
+          }
+        });
+      }
+      demoHandler(req, res);
+    });
+  }
 
   async function openPage(): Promise<Page> {
     const page = await browser.newPage();
@@ -74,7 +121,9 @@ describe('browser adapter', () => {
 
   beforeEach(async () => {
     vi.stubEnv('DEMO_LOGIN_PASSWORD', testPassword);
-    server = createServer();
+    loginSetCookieResponses = 0;
+    loginPageResponses = 0;
+    server = createTestServer();
     port = await listen(server);
     config = parseQaConfig({
       baseUrl: `http://127.0.0.1:${port}`,
@@ -871,6 +920,27 @@ describe('browser adapter', () => {
   );
 
   it(
+    'rejects a POST to an in-scope URL that 302s off-scope with OffScopeRequestError',
+    async () => {
+      await expectOffScopeRejection(
+        [
+          {
+            kind: 'navigate',
+            url: `http://127.0.0.1:${port}/post-redirect-form`,
+          },
+          {
+            kind: 'click',
+            ref: '#post-redirect-button',
+            why: 'Submit redirecting form',
+          },
+        ],
+        'https://evil.example/',
+      );
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
     'rejects an off-scope popup with OffScopeRequestError and a refused trace',
     async () => {
       await expectOffScopeRejection(
@@ -918,6 +988,28 @@ describe('browser adapter', () => {
         expect(JSON.parse(await readFile(result.tracePath, 'utf8'))).toEqual({
           batch: 'accepted',
         });
+      } finally {
+        await rm(traceDir, { recursive: true, force: true });
+      }
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'executes the /login POST side effect exactly once during a scripted login',
+    async () => {
+      const traceDir = await mkdtemp(join(tmpdir(), 'probewright-login-once-'));
+      try {
+        const result = await runBatch({
+          actions: loginActions(),
+          config,
+          traceDir,
+          launchBrowser,
+        });
+
+        expect(result.status).toBe('accepted');
+        expect(loginSetCookieResponses).toBe(1);
+        expect(loginPageResponses).toBe(1);
       } finally {
         await rm(traceDir, { recursive: true, force: true });
       }

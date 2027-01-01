@@ -126,7 +126,10 @@ export function createServer(): http.Server {
       return;
     }
 
-    if (method === 'GET' && pathname === '/redirect-off-scope') {
+    if (
+      (method === 'GET' || method === 'POST') &&
+      pathname === '/redirect-off-scope'
+    ) {
       res.writeHead(302, { Location: 'https://evil.example/' });
       res.end();
       return;
