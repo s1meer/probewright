@@ -346,6 +346,26 @@ describe('demo app server', () => {
     expect(history.body.match(/data-quote-id/g)).toHaveLength(1);
   });
 
+  it('renders the off-scope navigation test pages', async () => {
+    const link = await request(port, 'GET', '/nav-link');
+    expect(link.status).toBe(200);
+    expect(link.body).toContain('id="off-scope-link"');
+
+    const popup = await request(port, 'GET', '/nav-popup');
+    expect(popup.status).toBe(200);
+    expect(popup.body).toContain('id="popup-button"');
+
+    const iframe = await request(port, 'GET', '/nav-iframe');
+    expect(iframe.status).toBe(200);
+    expect(iframe.body).toContain('id="off-scope-iframe"');
+  });
+
+  it('redirects /redirect-off-scope off-scope with a 302', async () => {
+    const res = await request(port, 'GET', '/redirect-off-scope');
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe('https://evil.example/');
+  });
+
   it('returns 404 for unknown routes', async () => {
     const res = await request(port, 'GET', '/unknown');
     expect(res.status).toBe(404);
