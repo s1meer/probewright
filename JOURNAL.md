@@ -144,6 +144,68 @@ holding on `main` at the tagged commit.
 Tagged `v0.0.3` on the tip commit, message "Week 3: the Playwright
 browser adapter", pushed to `s1meer/probewright`.
 
+### Later: pre-Week-4 fix — close the off-scope navigation gap
+
+One round, Reviewer required. Closed a real gap the Round 3 reviewer
+had flagged as non-blocking: the policy only checked declared
+`navigate` actions, not a link click, a same-origin redirect to an
+off-scope host, a `window.open()` popup, or an `<iframe src>` — none
+of which the action list ever declares.
+
+**Built:** `packages/runner/src/browser.ts`'s `installScopeGuard`
+enforces scope at the browser/network level via a context-level
+`route('**/*')` handler (checks every request's own host) plus, for
+GET/HEAD requests, a one-hop redirect peek via
+`route.fetch({maxRedirects:0})` before letting the browser follow it.
+POST/PUT/etc. have their own URL checked but not their redirect
+target (documented residual gap, avoids duplicating side effects like
+a login submission). New `packages/runner/src/errors.ts`
+(`OffScopeRequestError`) lets `run.ts` rewrite a stale accepted
+`trace.json` to a refused one when it propagates. `packages/demo-app`
+gained four isolated 127.0.0.1-only test routes (`/nav-link`,
+`/nav-popup`, `/nav-iframe`, `/redirect-off-scope`).
+
+**What went sideways — two rounds of real Reviewer-found gaps, not
+nitpicks:**
+
+1. The first implementation used `context.on('request')` alone to
+   detect off-scope redirect targets. The Orchestrator didn't take
+   this on faith — wrote an independent repro script and found the
+   browser genuinely attempted DNS resolution for the off-scope host
+   (`net::ERR_NAME_NOT_RESOLVED`) before the violation was even
+   reported. Detection-after-the-fact isn't prevention. Sent back the
+   exact fix (peek-then-continue via `route.fetch`) per `AGENTS.md`,
+   verified by repro before sending.
+2. That fix still fell open when the peek itself threw, and only
+   covered `request.isNavigationRequest()`, missing non-navigation
+   subresource redirects entirely (the Reviewer's second pass caught
+   both). Sent back the exact fix (fail closed on peek throw; apply
+   the peek uniformly by HTTP method instead of navigation status),
+   again independently verified — confirmed `net::ERR_BLOCKED_BY_CLIENT`
+   (no real DNS attempt) for both the original redirect case and a new
+   non-navigation `<img>`-redirect case, and confirmed the POST-based
+   login flow still works unmodified with no duplicate submission.
+
+**Reviewer verdict** on the third and final pass: merge
+(`review/2027-01-01-reviewer-5.md`, local-only). One non-blocking note:
+a malformed `Location` header could hang a single request until
+timeout rather than error cleanly — fails safe, not a bypass, future
+hardening only.
+
+**Regression check** (required by the task): the existing 8-action
+login test and `launchBrowser`-direct tests pass unmodified — the
+Orchestrator ran the full suite fresh on `main` itself with `dist/`
+removed, twice, no flakiness, before merging.
+
+**Commits:** `3f9ba7a`/`891f0e2`/`5ff32c4`/`329f412`/`84946a0`
+(Implementer, across three dispatches on the same session), merge
+commit `35141a2`, plus the `STATE.md` update `18e4f8a`.
+
+**Tests:** runner 53 (+13 over Week 3's end state); core and demo-app
+unchanged except demo-app +2 (38, still no coverage gate).
+
+**No new tag** — rolls into `v0.0.4` with Week 4, per instruction.
+
 ## 2026-12-27
 
 Week 2, Day 3 prerequisite: three scoped fixes to `parseQaFile` (fence
