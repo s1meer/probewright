@@ -1,5 +1,10 @@
+import { Buffer } from 'node:buffer';
 import * as crypto from 'node:crypto';
 import * as http from 'node:http';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import * as process from 'node:process';
 import {
   afterAll,
   afterEach,
@@ -14,6 +19,7 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { parseQaConfig, type Action, type QaConfig } from '@probewright/core';
 import { createServer } from '@probewright/demo-app';
 import { launchBrowser, runActionsOnPage } from './browser.js';
+import { runBatch, type RunBatchResult } from './run.js';
 
 const TIMEOUT_MS = 30_000;
 const testPassword = crypto.randomUUID();
@@ -267,49 +273,520 @@ describe('browser adapter', () => {
   );
 
   it(
-    'throws for assert until Week 3 Round 4',
+    'passes a text-visible assertion when the text is visible',
     async () => {
       const page = await openPage();
+      await page.setContent('<p>Order confirmed</p>');
 
       await expect(
         runActionsOnPage(
           page,
-          [{ kind: 'assert', check: { kind: 'text-visible', text: 'x' } }],
+          [
+            {
+              kind: 'assert',
+              check: { kind: 'text-visible', text: 'Order confirmed' },
+            },
+          ],
           config,
         ),
-      ).rejects.toThrow('assert not implemented until Week 3 Round 4');
+      ).resolves.toBeUndefined();
     },
     TIMEOUT_MS,
   );
 
   it(
-    'throws for extract until Week 3 Round 4',
+    'fails a text-visible assertion when the text is hidden or missing',
     async () => {
       const page = await openPage();
+      await page.setContent('<p style="display:none">Hidden text</p>');
 
       await expect(
         runActionsOnPage(
           page,
-          [{ kind: 'extract', ref: '#x', as: 'x' }],
+          [
+            {
+              kind: 'assert',
+              check: { kind: 'text-visible', text: 'Hidden text' },
+            },
+          ],
           config,
         ),
-      ).rejects.toThrow('extract not implemented until Week 3 Round 4');
+      ).rejects.toThrow(
+        'assertion failed: text not visible (missing or hidden): Hidden text',
+      );
     },
     TIMEOUT_MS,
   );
 
   it(
-    'throws for done until Week 3 Round 4',
+    'passes a url-matches assertion against the full page URL',
+    async () => {
+      const page = await openPage();
+
+      await runActionsOnPage(
+        page,
+        [
+          { kind: 'navigate', url: `http://127.0.0.1:${port}/login` },
+          {
+            kind: 'assert',
+            check: { kind: 'url-matches', pattern: '/login$' },
+          },
+        ],
+        config,
+      );
+
+      expect(new URL(page.url()).pathname).toBe('/login');
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'fails a url-matches assertion with the URL and pattern',
+    async () => {
+      const page = await openPage();
+      const loginUrl = `http://127.0.0.1:${port}/login`;
+      await page.goto(loginUrl);
+
+      await expect(
+        runActionsOnPage(
+          page,
+          [
+            {
+              kind: 'assert',
+              check: { kind: 'url-matches', pattern: 'dashboard$' },
+            },
+          ],
+          config,
+        ),
+      ).rejects.toThrow(
+        `assertion failed: url ${loginUrl} does not match /dashboard$/`,
+      );
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'fails a url-matches assertion on an invalid regex pattern',
+    async () => {
+      const page = await openPage();
+      const loginUrl = `http://127.0.0.1:${port}/login`;
+      await page.goto(loginUrl);
+
+      await expect(
+        runActionsOnPage(
+          page,
+          [
+            {
+              kind: 'assert',
+              check: { kind: 'url-matches', pattern: '[' },
+            },
+          ],
+          config,
+        ),
+      ).rejects.toThrow(`assertion failed: url ${loginUrl} does not match /[/`);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'passes a value-equals assertion after extract',
+    async () => {
+      const page = await openPage();
+      await page.setContent('<p id="greeting">Hello, alice@example.com</p>');
+
+      await expect(
+        runActionsOnPage(
+          page,
+          [
+            { kind: 'extract', ref: '#greeting', as: 'greeting' },
+            {
+              kind: 'assert',
+              check: {
+                kind: 'value-equals',
+                variable: 'greeting',
+                expected: 'Hello, alice@example.com',
+              },
+            },
+          ],
+          config,
+        ),
+      ).resolves.toBeUndefined();
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'fails a value-equals assertion with variable, expected, and actual',
+    async () => {
+      const page = await openPage();
+      await page.setContent('<p id="greeting">Hello, alice@example.com</p>');
+
+      await expect(
+        runActionsOnPage(
+          page,
+          [
+            { kind: 'extract', ref: '#greeting', as: 'greeting' },
+            {
+              kind: 'assert',
+              check: {
+                kind: 'value-equals',
+                variable: 'greeting',
+                expected: 'Goodbye',
+              },
+            },
+          ],
+          config,
+        ),
+      ).rejects.toThrow(
+        'assertion failed: greeting expected "Goodbye" but got "Hello, alice@example.com"',
+      );
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'fails a value-equals assertion when the variable was never extracted',
     async () => {
       const page = await openPage();
 
       await expect(
         runActionsOnPage(
           page,
-          [{ kind: 'done', verdict: 'pass', reason: 'ok' }],
+          [
+            {
+              kind: 'assert',
+              check: {
+                kind: 'value-equals',
+                variable: 'missing',
+                expected: 'anything',
+              },
+            },
+          ],
           config,
         ),
-      ).rejects.toThrow('done not implemented until Week 3 Round 4');
+      ).rejects.toThrow('assertion failed: missing was never extracted');
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'throws for a rule assertion without interpolating its argument values',
+    async () => {
+      const page = await openPage();
+      const secretArg = crypto.randomUUID();
+      let caught: unknown;
+
+      try {
+        await runActionsOnPage(
+          page,
+          [
+            {
+              kind: 'assert',
+              check: {
+                kind: 'rule',
+                rule: 'credentials-not-logged',
+                args: { password: secretArg },
+              },
+            },
+          ],
+          config,
+        );
+      } catch (error) {
+        caught = error;
+      }
+
+      expect(caught).toBeInstanceOf(Error);
+      const message = (caught as Error).message;
+      expect(message).toBe(
+        'assertion failed: rule assertions (credentials-not-logged) are out of scope until Week 5',
+      );
+      expect(message).not.toContain(secretArg);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'extracts an empty string from an empty element without throwing',
+    async () => {
+      const page = await openPage();
+      await page.setContent('<div id="empty"></div>');
+
+      await expect(
+        runActionsOnPage(
+          page,
+          [
+            { kind: 'extract', ref: '#empty', as: 'empty' },
+            {
+              kind: 'assert',
+              check: {
+                kind: 'value-equals',
+                variable: 'empty',
+                expected: '',
+              },
+            },
+          ],
+          config,
+        ),
+      ).resolves.toBeUndefined();
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'extracts an empty string when textContent returns null',
+    async () => {
+      const fakePage = {
+        locator: () => ({
+          first: () => ({
+            textContent: async () => null,
+          }),
+        }),
+      } as unknown as Page;
+
+      await expect(
+        runActionsOnPage(
+          fakePage,
+          [
+            { kind: 'extract', ref: '#missing', as: 'value' },
+            {
+              kind: 'assert',
+              check: {
+                kind: 'value-equals',
+                variable: 'value',
+                expected: '',
+              },
+            },
+          ],
+          config,
+        ),
+      ).resolves.toBeUndefined();
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'throws a clear error for an unknown action kind',
+    async () => {
+      const page = await openPage();
+
+      await expect(
+        runActionsOnPage(
+          page,
+          [{ kind: 'bogus' } as unknown as Action],
+          config,
+        ),
+      ).rejects.toThrow('unknown action kind: bogus');
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'throws a clear error for an unknown assertion kind',
+    async () => {
+      const page = await openPage();
+
+      await expect(
+        runActionsOnPage(
+          page,
+          [
+            {
+              kind: 'assert',
+              check: { kind: 'bogus' },
+            } as unknown as Action,
+          ],
+          config,
+        ),
+      ).rejects.toThrow('unknown assertion kind: bogus');
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'treats done as a no-op and continues with later actions',
+    async () => {
+      const page = await openPage();
+      await page.setContent('<p id="after-done">still ran</p>');
+
+      await expect(
+        runActionsOnPage(
+          page,
+          [
+            { kind: 'done', verdict: 'pass', reason: 'ok' },
+            { kind: 'done', verdict: 'fail', reason: 'not acted on yet' },
+            { kind: 'extract', ref: '#after-done', as: 'after' },
+            {
+              kind: 'assert',
+              check: {
+                kind: 'value-equals',
+                variable: 'after',
+                expected: 'still ran',
+              },
+            },
+          ],
+          config,
+        ),
+      ).resolves.toBeUndefined();
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'runs an eight-action login through runBatch and launchBrowser without leaking the password',
+    async () => {
+      const traceDir = await mkdtemp(join(tmpdir(), 'probewright-login-'));
+      const captured: string[] = [];
+      const capture = ((chunk: string | Uint8Array): boolean => {
+        captured.push(
+          typeof chunk === 'string'
+            ? chunk
+            : Buffer.from(chunk).toString('utf8'),
+        );
+        return true;
+      }) as typeof process.stdout.write;
+      const stdoutSpy = vi
+        .spyOn(process.stdout, 'write')
+        .mockImplementation(capture);
+      const stderrSpy = vi
+        .spyOn(process.stderr, 'write')
+        .mockImplementation(capture);
+
+      try {
+        const actions: Action[] = [
+          { kind: 'navigate', url: `http://127.0.0.1:${port}/login` },
+          { kind: 'fill', ref: '#email', value: userEmail },
+          {
+            kind: 'fill',
+            ref: '#password',
+            value: testPassword,
+            secret: true,
+          },
+          { kind: 'click', ref: '#login-button', why: 'Log in' },
+          {
+            kind: 'assert',
+            check: { kind: 'url-matches', pattern: '/dashboard$' },
+          },
+          { kind: 'extract', ref: '#welcome-banner', as: 'banner' },
+          {
+            kind: 'assert',
+            check: {
+              kind: 'value-equals',
+              variable: 'banner',
+              expected: `Welcome, ${userEmail}`,
+            },
+          },
+          { kind: 'done', verdict: 'pass', reason: 'Logged in' },
+        ];
+        expect(actions).toHaveLength(8);
+
+        let result: RunBatchResult;
+        try {
+          result = await runBatch({
+            actions,
+            config,
+            traceDir,
+            launchBrowser,
+          });
+        } finally {
+          stdoutSpy.mockRestore();
+          stderrSpy.mockRestore();
+        }
+
+        expect(result.status).toBe('accepted');
+        const traceText = await readFile(result.tracePath, 'utf8');
+        expect(JSON.parse(traceText)).toEqual({ batch: 'accepted' });
+        expect(traceText).not.toContain(testPassword);
+        expect(captured.join('')).not.toContain(testPassword);
+        expect(JSON.stringify(result)).not.toContain(testPassword);
+      } finally {
+        await rm(traceDir, { recursive: true, force: true });
+      }
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'never leaks a secret fill value through a refused batch',
+    async () => {
+      const traceDir = await mkdtemp(join(tmpdir(), 'probewright-refused-'));
+      try {
+        const actions: Action[] = [
+          { kind: 'fill', ref: '#password', value: testPassword, secret: true },
+          { kind: 'navigate', url: 'https://evil.example' },
+        ];
+
+        const result = await runBatch({
+          actions,
+          config,
+          traceDir,
+          launchBrowser,
+        });
+
+        expect(result.status).toBe('refused');
+        if (result.status === 'refused') {
+          expect(result.index).toBe(1);
+          expect(result.reason).toBe(
+            'off-scope navigate: https://evil.example',
+          );
+          expect(result.reason).not.toContain(testPassword);
+        }
+        expect(JSON.stringify(result)).not.toContain(testPassword);
+        const traceText = await readFile(result.tracePath, 'utf8');
+        expect(traceText).not.toContain(testPassword);
+        expect(JSON.parse(traceText)).toMatchObject({
+          batch: 'refused',
+          index: 1,
+        });
+      } finally {
+        await rm(traceDir, { recursive: true, force: true });
+      }
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'redacts a failing secret fill through the real pipeline',
+    async () => {
+      const traceDir = await mkdtemp(
+        join(tmpdir(), 'probewright-secret-fill-'),
+      );
+      try {
+        const actions: Action[] = [
+          { kind: 'navigate', url: `http://127.0.0.1:${port}/login` },
+          {
+            kind: 'fill',
+            ref: '#login-button',
+            value: testPassword,
+            secret: true,
+          },
+        ];
+
+        let caught: unknown;
+        try {
+          await runBatch({ actions, config, traceDir, launchBrowser });
+        } catch (error) {
+          caught = error;
+        }
+
+        expect(caught).toBeInstanceOf(Error);
+        const error = caught as Error;
+        expect(error.message).toBe(
+          'fill failed: #login-button (secret value redacted)',
+        );
+        expect(error.message).toMatch(/fill/);
+        expect(error.message).toContain('#login-button');
+        expect(error.message).not.toContain(testPassword);
+        expect(error.cause).toBeUndefined();
+        const causeText =
+          error.cause instanceof Error
+            ? `${error.cause.message} ${String(error.cause.stack ?? '')}`
+            : String(error.cause ?? '');
+        expect(causeText).not.toContain(testPassword);
+        expect(String(error.stack ?? '')).not.toContain(testPassword);
+        const traceText = await readFile(join(traceDir, 'trace.json'), 'utf8');
+        expect(traceText).not.toContain(testPassword);
+      } finally {
+        await rm(traceDir, { recursive: true, force: true });
+      }
     },
     TIMEOUT_MS,
   );
