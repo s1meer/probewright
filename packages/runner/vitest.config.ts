@@ -18,7 +18,10 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['src/**/*.ts'],
-      exclude: ['src/**/*.test.ts'],
+      // src/scripts/** is a manual CLI entry point (pnpm run demo:ai),
+      // never exercised by the automated suite — excluded from coverage
+      // the same way test files are, not counted as an uncovered gap.
+      exclude: ['src/**/*.test.ts', 'src/scripts/**'],
       thresholds: {
         lines: 95,
         branches: 95,

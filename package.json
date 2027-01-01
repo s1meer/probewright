@@ -14,7 +14,8 @@
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "demo:ai": "pnpm build && node packages/runner/dist/scripts/demoAi.js"
   },
   "devDependencies": {
     "turbo": "^2.4.0",
