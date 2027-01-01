@@ -351,9 +351,51 @@ coverage gate).
 No new tag for this fix — it rolls into `v0.0.4` with Week 4, per
 instruction.
 
-Next: Week 4 — models. "Done when": `login.qa.md` passes against the
-demo app with one cloud model and one Ollama model. No per-day items
-chosen yet.
+## Week 4, Round 1 (2027-01-01): closed the POST/PUT redirect gap
+
+Closes the open item two paragraphs up. `installScopeGuard`'s
+`route('**/*')` handler is now a single unconditional path for every
+HTTP method: peek once via `route.fetch({maxRedirects:0})`, then
+either abort (peek throws, or the redirect target is off-scope) or
+`route.fulfill({response: peek})` with the already-fetched response —
+never `route.continue()` after a peek, since that would re-send the
+request.
+
+The research for this round found a second, pre-existing bug while
+investigating the first: the old GET/HEAD path peeked then called
+`route.continue()`, which silently double-sent every GET. Harmless so
+far only because no demo-app GET route has a side effect. Both are
+closed by the same unification, not two separate fixes.
+
+Verified: a POST to an in-scope URL that 302s off-scope is blocked
+(`OffScopeRequestError`, refused trace); a POST that 302s in-scope
+still logs in (the existing 8-action test, unmodified); the login's
+server-side handler — counted via a wrapped request listener on the
+real demo server, not just client-side observation — executes
+exactly once, and so does the `GET /login` page request. `demo-app`
+changed by exactly one line (`/redirect-off-scope` now matches `POST`
+too); the POST-form test fixture lives entirely inside
+`browser.test.ts`, not in `packages/demo-app`.
+
+Reviewer verdict: merge (`review/2027-01-01-reviewer-6.md`,
+local-only). Two non-blocking notes: a test helper leaves an unbound
+inner server handle (harmless), and a malformed `Location` header
+still falls through the outer catch unaborted (pre-existing, not
+introduced here).
+
+Tests: `@probewright/runner` now 58 (was 53, +5), 100% coverage on
+all four metrics. Core/demo-app unchanged (189, 38). CI green on
+`main` at `0c7e026`.
+
+**Open item closed:** the POST/PUT redirect-target gap noted above no
+longer applies — delete that bullet from future summaries of this
+area; only the multi-hop-chain-past-the-first-redirect and
+`ws:`/`wss:` gaps remain.
+
+Next: Week 4, Rounds 2+ — the model layer. Model adapter interface
+(`fake` + `anthropic` providers), the per-step run loop through the
+existing strict parser, secret redaction, CI fake-model wiring, and
+the manual `demo:ai` script. No per-round code written yet.
 
 See `PLAN.md` for the full 10-week schedule, `AGENTS.md` for the team
 setup, and `JOURNAL.md` for day-by-day detail.
