@@ -617,6 +617,7 @@ defense-in-depth grep sweep, separate from the shape-specific
 assertions scattered across other test files. For a freshly generated
 `crypto.randomUUID()` secret, drives both pipelines end to end and
 raw-text-searches every artifact either can produce:
+
 1. scripted (`runBatch`/`launchBrowser`) accepted run — `trace.json`
    and captured stdio.
 2. scripted refused run (off-scope action mid-batch) — `trace.json`,
@@ -665,12 +666,60 @@ Core untouched this round, still 100%/201 tests. `pnpm -r build` clean,
 `git status --short` clean before commit. CI green on `main` at
 `1704278` — no red this round.
 
-Next: Week 4, Round 5 (buffer) — confirm coverage floors hold
-(≥95% runner/model layer, 100% core policy/parser/qa — both already
-true), run `pnpm run demo:ai` for real with the user's go-ahead on
-spending the existing `ANTHROPIC_API_KEY`, paste the real trace
-summary here, confirm the Week 4 `PLAN.md` "Done when" is met, then
-tag `v0.0.4` and push.
+## Week 4, Round 5 — Ollama adapter (the Done-when gap)
+
+Re-read `PLAN.md`'s actual Week 4 Done-when before buffering: `login.qa.md`
+passes against the demo app with **one cloud model and one Ollama
+model** — only the cloud (`anthropic`) path existed after Round 4.
+Flagged to the user directly rather than silently tagging `v0.0.4`
+against an unmet written criterion; user chose to close the gap with
+one more round, and to install/pull Ollama itself (not done by the
+Orchestrator — a system-level binary + multi-GB model download is the
+user's call).
+
+Added `model/promptSchema.ts` — `buildSystemPrompt`/`buildUserPrompt`
+extracted out of `anthropicAdapter.ts` (byte-identical logic, confirmed
+by `anthropicAdapter.test.ts` passing unchanged) so the new
+`ollamaAdapter.ts` doesn't duplicate the Action-schema system prompt.
+`ollamaAdapter.ts`: no new dependency — plain `fetch` (Node 20+ global)
+against Ollama's own `/api/chat` REST endpoint
+(`http://127.0.0.1:11434` default, `settings.baseUrl` override),
+`stream: false`, system prompt as a `role: "system"` message, same
+retry-as-three-messages shape as the anthropic adapter. Maps
+`prompt_eval_count`/`eval_count` to `inputTokens`/`outputTokens`
+(defaulting to 0 when absent — Ollama omits `eval_count` on some
+zero-generation replies). No API key — local server, no auth by
+design. Error paths (unreachable server, non-ok status, invalid JSON
+body, non-object body) each throw a clear, specific `Error` with no
+leaked internals, mirroring the anthropic adapter's rethrow
+convention. `createModelAdapter.ts` gets an `'ollama'` case;
+`createModelAdapter.test.ts`'s former "unknown provider: ollama" test
+is now a real routing test, with a new `'made-up'` case taking over
+the unknown-provider check.
+
+Tests: `ollamaAdapter.test.ts` (new, 11 tests, 100% coverage) covers
+the request shape, custom `baseUrl`, empty-secrets wording, the
+retry sequence, missing-token-count defaults, missing-content default,
+and all four error paths individually.
+`createModelAdapter.test.ts` gains the ollama-routing case. Runner
+total now 124 (+12), 97.94% aggregate (unchanged shortfall —
+`driveTest.ts` lines 299-316, the same explained `$$eval` gap).
+`pnpm -r build`, `pnpm format:check`, `pnpm -r lint`, `pnpm -r typecheck`
+all clean before commit.
+
+Built and reviewed by the Orchestrator directly — Reviewer re-probed
+before this round, still capped ("Free usage limit reached").
+
+Real Ollama proof (a `demo:ai`-equivalent run against a real local
+Ollama model) is pending the user's local install/pull — to be
+appended here once run, before tagging `v0.0.4`.
+
+Next: Week 4, Round 6 (buffer) — once Ollama is installed and a model
+pulled locally, run the real proof, paste its trace summary here; also
+run `pnpm run demo:ai` for real with the user's go-ahead on spending
+the existing `ANTHROPIC_API_KEY`, paste that trace summary too;
+confirm the Week 4 `PLAN.md` "Done when" is met against both real
+runs; then tag `v0.0.4` and push.
 
 See `PLAN.md` for the full 10-week schedule, `AGENTS.md` for the team
 setup, and `JOURNAL.md` for day-by-day detail.
