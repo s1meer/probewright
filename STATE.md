@@ -714,12 +714,16 @@ Real Ollama proof (a `demo:ai`-equivalent run against a real local
 Ollama model) is pending the user's local install/pull — to be
 appended here once run, before tagging `v0.0.4`.
 
-Next: Week 4, Round 6 (buffer) — once Ollama is installed and a model
-pulled locally, run the real proof, paste its trace summary here; also
-run `pnpm run demo:ai` for real with the user's go-ahead on spending
-the existing `ANTHROPIC_API_KEY`, paste that trace summary too;
-confirm the Week 4 `PLAN.md` "Done when" is met against both real
-runs; then tag `v0.0.4` and push.
+**Status update, same day:** Anthropic real run deferred, no key.
+Ollama deferred, no disk space. Neither real-model proof is available
+right now. The user chose a third path instead: a new
+OpenAI-compatible adapter with a Gemini preset
+(`PROBEWRIGHT_GEMINI_KEY`), to supply the Week 4 real-model proof via
+Gemini Flash once that key exists. `v0.0.4` stays untagged until one
+real proof (now expected to be the Gemini one) actually passes.
+
+Next: Week 4, Round 6 — OpenAI-compatible adapter + Gemini preset,
+reviewer required. See below once landed.
 
 See `PLAN.md` for the full 10-week schedule, `AGENTS.md` for the team
 setup, and `JOURNAL.md` for day-by-day detail.
