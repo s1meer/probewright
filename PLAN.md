@@ -152,6 +152,12 @@ attached, and a second run adds a comment, not a new issue.
 **Done when:** CI is green and the bench table shows results from models you
 actually ran.
 
+Also in scope for this week: the interactive keyboard provider/model
+picker (TUI) on top of the CLI-only `probewright models`/`probewright
+auth` commands built earlier (queued below) — deliberately deferred
+here, not built alongside the CLI commands, per explicit user pushback
+("it's polish, and you're in Week 4").
+
 | Day | Date       | Item | Commit | Status |
 | --- | ---------- | ---- | ------ | ------ |
 | Sat | 2027-02-20 |      |        |        |
@@ -179,6 +185,49 @@ using only the README.
 
 Publishing to npm, making the repo public, and posting about it are separate
 decisions after Week 10, once the launch checklist is done.
+
+## Queued: provider/model selection (CLI only, no TUI)
+
+Run this as its own gated round, reviewer required, immediately after
+the OpenAI-compatible adapter round lands (not yet started as of Week
+4 Round 5 — current adapters are `fake`/`anthropic`/`ollama` only).
+Rationale for "probewright", never "OpenCode", as the free-tier story:
+OpenCode's "Free" models are free to the end user because OpenCode
+runs and pays for its own hosted gateway. Probewright has no server,
+so "free" here only ever means a provider's own free tier (user's own
+key) or a model running on the user's own machine (Ollama/local
+OpenAI-compatible `baseUrl`) — never a model Probewright itself hosts
+for others.
+
+Scope for that round, verbatim from the spec handed down:
+
+1. `packages/core/src/models/catalog.ts`: fetch
+   `https://models.dev/api.json` at most once a day, cache to
+   `~/.config/probewright/models.json`, work offline from the cache.
+   Zod-validate; drop entries that fail validation rather than
+   throwing.
+2. `probewright models [--free] [--provider x]`: table of
+   `provider | model | free? | key set?`. "free" = catalog cost 0,
+   OpenRouter `:free`, or the ollama/local provider.
+3. `probewright auth login <provider>`: hidden prompt for the key,
+   stored in the macOS Keychain via the `security` CLI, falling back
+   to `~/.config/probewright/auth.json` (chmod 600). `auth list`
+   shows providers only, never keys. `auth logout <provider>`.
+4. Key lookup order: env var, then keychain/auth file. Never print a
+   key or write one to `trace.json`.
+5. `--model provider/model` flag plus `model:` in the config file.
+   Remember the last 5 in `~/.config/probewright/recent.json`. A
+   `.qa.md` file can never set provider, model, or baseUrl — config
+   only.
+6. Tests with a fake catalog and a fake keychain; no real network or
+   real Keychain calls in CI. Coverage floor: 95%+.
+
+Explicit stop condition for that round: stop and report if it needs a
+dependency beyond zod and what's already installed.
+
+The interactive keyboard picker (arrow-key provider/model selection)
+is explicitly **not** part of this round — it's Week 9 polish, laid
+out above under that week's entry.
 
 ## Future ideas (not scheduled)
 
