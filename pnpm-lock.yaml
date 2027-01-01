@@ -82,6 +82,9 @@ importers:
         specifier: ^1.66.1
         version: 1.66.1
     devDependencies:
+      '@probewright/demo-app':
+        specifier: workspace:*
+        version: link:../demo-app
       '@types/node':
         specifier: ^22.20.8
         version: 22.20.8

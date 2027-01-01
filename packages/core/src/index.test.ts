@@ -5,6 +5,7 @@ import {
   actionSchema,
   parseQaFile,
   checkBatch,
+  hostAllowed,
   parseQaConfig,
 } from './index.js';
 
@@ -49,6 +50,15 @@ describe('policy and config re-exports', () => {
       index: 0,
       reason: 'off-scope navigate: https://evil.example',
     });
+  });
+
+  it('exposes hostAllowed', () => {
+    expect(
+      hostAllowed('https://app.example.com/login', ['app.example.com']),
+    ).toBe(true);
+    expect(hostAllowed('https://evil.example/login', ['app.example.com'])).toBe(
+      false,
+    );
   });
 
   it('exposes parseQaConfig', () => {

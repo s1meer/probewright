@@ -26,6 +26,7 @@
     "playwright": "^1.66.1"
   },
   "devDependencies": {
+    "@probewright/demo-app": "workspace:*",
     "@types/node": "^22.20.8",
     "@vitest/coverage-v8": "^2.1.8",
     "typescript": "^5.7.3",
