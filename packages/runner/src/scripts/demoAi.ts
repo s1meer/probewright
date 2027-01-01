@@ -1,17 +1,19 @@
 // Manual script (pnpm run demo:ai) — runs a REAL model against
 // @probewright/demo-app on 127.0.0.1. Not part of the automated test
 // suite (excluded from coverage in vitest.config.ts) and never run in CI
-// — CI uses the fake provider only. Requires PROBEWRIGHT_MODEL_API_KEY in
-// the environment (never falls back to ANTHROPIC_API_KEY or any other
-// name — see anthropicAdapter.ts); the script exits with a clear error
-// if it's unset rather than letting the SDK throw. Defaults to a Haiku
-// model (cheap, fast — this is a smoke-test run, not a capability
-// benchmark); override with PROBEWRIGHT_MODEL. Hard-capped at
-// maxStepsPerRun 15 and maxModelCallsPerRun 20 so a confused model can't
-// run up an unbounded bill — driveQaTest stops with a clear error the
-// instant either cap is hit. The demo password is generated fresh for
-// this one run and only ever kept in this process's env — it is never
-// printed, and driveQaTest never sends it to the model.
+// — CI uses the fake provider only. Provider defaults to 'anthropic'
+// (PROBEWRIGHT_MODEL_API_KEY, Haiku) and can be switched to 'gemini'
+// (PROBEWRIGHT_GEMINI_KEY, Gemini Flash) via PROBEWRIGHT_PROVIDER — each
+// adapter reads only its own named key env var, never a generic or
+// cross-provider fallback (see anthropicAdapter.ts/
+// openAiCompatibleAdapter.ts). Model defaults are cheap/fast per
+// provider (this is a smoke-test run, not a capability benchmark);
+// override with PROBEWRIGHT_MODEL. Hard-capped at maxStepsPerRun 15 and
+// maxModelCallsPerRun 20 so a confused model can't run up an unbounded
+// bill — driveQaTest stops with a clear error the instant either cap is
+// hit. The demo password is generated fresh for this one run and only
+// ever kept in this process's env — it is never printed, and
+// driveQaTest never sends it to the model.
 import * as process from 'node:process';
 import * as crypto from 'node:crypto';
 import { createServer } from '@probewright/demo-app';
@@ -22,9 +24,14 @@ import { fileURLToPath } from 'node:url';
 import { openScopedSession } from '../browser.js';
 import { driveQaTest } from '../driveTest.js';
 import { createModelAdapter } from '../model/createModelAdapter.js';
+import type { ModelAdapter } from '../model/types.js';
 
-const DEFAULT_MODEL_ID = 'claude-haiku-4-5-20251001';
-const MODEL_ID = process.env.PROBEWRIGHT_MODEL ?? DEFAULT_MODEL_ID;
+const DEFAULT_MODEL_IDS: Record<string, string> = {
+  anthropic: 'claude-haiku-4-5-20251001',
+  gemini: 'gemini-2.5-flash',
+};
+const PROVIDER = process.env.PROBEWRIGHT_PROVIDER ?? 'anthropic';
+const MODEL_ID = process.env.PROBEWRIGHT_MODEL ?? DEFAULT_MODEL_IDS[PROVIDER];
 
 function listen(server: import('node:http').Server): Promise<number> {
   return new Promise((resolvePort, reject) => {
@@ -47,13 +54,22 @@ function close(server: import('node:http').Server): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  const apiKey = process.env.PROBEWRIGHT_MODEL_API_KEY;
-  if (!apiKey) {
+  if (!MODEL_ID) {
     process.stderr.write(
-      'PROBEWRIGHT_MODEL_API_KEY is not set. Export it and re-run:\n' +
-        '  export PROBEWRIGHT_MODEL_API_KEY=sk-ant-...\n' +
-        '  pnpm run demo:ai\n',
+      `No default model for provider "${PROVIDER}". Set PROBEWRIGHT_MODEL explicitly and re-run.\n`,
     );
+    process.exit(1);
+  }
+
+  // Construct the model adapter before touching any resources (server,
+  // browser) — a missing/wrong key env var fails fast and clean, the
+  // same property the old single-provider version had.
+  let model: ModelAdapter;
+  try {
+    model = createModelAdapter({ provider: PROVIDER, model: MODEL_ID });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    process.stderr.write(`${message}\n`);
     process.exit(1);
   }
 
@@ -86,17 +102,16 @@ async function main(): Promise<void> {
       maxModelCallsPerRun: 20,
     },
     models: {
-      planner: { provider: 'anthropic', model: MODEL_ID },
-      writer: { provider: 'anthropic', model: MODEL_ID },
-      judge: { provider: 'anthropic', model: MODEL_ID },
+      planner: { provider: PROVIDER, model: MODEL_ID },
+      writer: { provider: PROVIDER, model: MODEL_ID },
+      judge: { provider: PROVIDER, model: MODEL_ID },
     },
   });
 
-  const model = createModelAdapter(config.models.planner);
   const session = await openScopedSession(config);
 
   process.stdout.write(
-    `Driving "${test.title}" (${test.steps.length} steps) against http://127.0.0.1:${port} with ${MODEL_ID}...\n`,
+    `Driving "${test.title}" (${test.steps.length} steps) against http://127.0.0.1:${port} with ${PROVIDER}/${MODEL_ID}...\n`,
   );
 
   try {
@@ -115,7 +130,7 @@ async function main(): Promise<void> {
       .catch(() => null);
 
     process.stdout.write('\n--- demo:ai trace summary ---\n');
-    process.stdout.write(`model:         ${MODEL_ID}\n`);
+    process.stdout.write(`model:         ${PROVIDER}/${MODEL_ID}\n`);
     process.stdout.write(`steps run:     ${result.stepsRun}\n`);
     process.stdout.write(`model calls:   ${result.modelCalls}\n`);
     process.stdout.write(`input tokens:  ${result.inputTokens}\n`);
