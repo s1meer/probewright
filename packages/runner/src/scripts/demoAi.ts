@@ -28,7 +28,10 @@ import type { ModelAdapter } from '../model/types.js';
 
 const DEFAULT_MODEL_IDS: Record<string, string> = {
   anthropic: 'claude-haiku-4-5-20251001',
-  gemini: 'gemini-2.5-flash',
+  // gemini-2.5-flash is no longer available to new users (confirmed via a
+  // live 404 naming its replacement); gemini-3.5-flash-lite confirmed
+  // working with a real key before adopting it as the default.
+  gemini: 'gemini-3.5-flash-lite',
 };
 const PROVIDER = process.env.PROBEWRIGHT_PROVIDER ?? 'anthropic';
 const MODEL_ID = process.env.PROBEWRIGHT_MODEL ?? DEFAULT_MODEL_IDS[PROVIDER];
