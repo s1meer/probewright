@@ -195,10 +195,62 @@ Tests: `@probewright/runner` now 26 (was 13, +13 for `browser.ts`),
 100% coverage on all four metrics (requirement ≥90%); core and
 demo-app unchanged (189, 36).
 
-Next: Week 3, Round 4 — `assert`/`extract`/`done` handling, secret
-`fill` never logged to `trace.json`, and a scripted login action list
-that logs in to the demo app end-to-end (the first half of Week 3's
-"done when"). Risky (browser, network, secrets).
+Week 3, Round 4 (2027-01-01) landed: `assert`/`extract`/`done` in the
+browser adapter, plus the first true end-to-end scripted login through
+the real pipeline. `assert` handles `text-visible` (immediate
+non-retrying visibility probe), `url-matches` (regex against the full
+unanchored `page.url()`, bad-pattern-safe), `value-equals` (extracted
+map lookup, distinguishes never-extracted from mismatch), and `rule`
+(always throws — out of scope until Week 5's fintech rules, never
+interpolates `check.args`). `extract` reads `textContent()` into a
+per-call `Map<string,string>` (`null` → `''`, no trimming). `done` is a
+true no-op (doesn't halt later actions; `verdict:'fail'` isn't acted on
+— no result channel exists yet). Both the outer `action.kind` switch
+and the inner `check.kind` switch got runtime `never`-typed exhaustiveness
+guards.
+
+Found and fixed a real secret-leak risk during research (not just
+implementation): Playwright's own thrown errors can echo a failing
+action's call arguments, so a failing secret `fill` could leak the raw
+password even though `browser.ts` itself never printed it. Fixed by
+wrapping secret fills in `try/catch` and throwing a fresh `Error`
+naming only the ref, with no `cause` attached — non-secret fills still
+propagate the real error.
+
+**Week 3's "done when" (`PLAN.md`) is now met, checked against `main`:**
+both halves proven through the real `runBatch` + real `launchBrowser`
+pipeline, not mocks or unit-level approximations:
+
+- "a scripted action list logs in to the demo app": the 8-action login
+  list (navigate → fill → fill(secret) → click → assert url-matches →
+  extract → assert value-equals → done) resolves `accepted` against
+  the live demo app.
+- "an off-scope navigate shows as refused in `trace.json`": a batch
+  with an off-scope navigate is refused at the right index with the
+  exact `checkBatch` reason, and the refusal is what's written to
+  `trace.json` — verified byte-for-byte in the same round's leak test.
+
+Both tests also prove the test password never appears in `trace.json`,
+stdout/stderr, or any thrown error's message/cause/stack.
+
+Risky round — Reviewer researched first
+(`handoff/2027-01-01-research-4.md`, which is where the secret-leak
+risk was found) and reviewed after (`review/2027-01-01-reviewer-4.md`,
+local-only): **Verdict: merge**. My own review agreed; full suite green
+with `dist/` removed; CI green on `main` at `eb44ab9` on the first run
+(no red this round).
+
+Tests: `@probewright/runner` now 40 (was 26, +14), 100% coverage on all
+four metrics; core and demo-app unchanged (189, 36).
+
+Next: Week 3, Round 5 (buffer) — since the week's "done when" is
+already met, this round is hardening only: confirm coverage/lint/
+format are still clean, decide on the lingering
+`config.budgets.maxStepsPerRun` open item (likely still deferred —
+it's a cap across a multi-batch _run_, and nothing in the runner spans
+multiple batches yet; that orchestration loop is a later week's
+feature, not this week's), update `STATE.md`/`JOURNAL.md`, then tag
+`v0.0.3` once CI is confirmed green on `main`.
 
 See `PLAN.md` for the full 10-week schedule, `AGENTS.md` for the team
 setup, and `JOURNAL.md` for day-by-day detail.
