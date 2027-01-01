@@ -203,49 +203,51 @@ function installScopeGuard(
 
   void context.route('**/*', async (route, request) => {
     try {
-      if (request.isNavigationRequest()) {
-        const requestUrl = isHttpUrl(request.url());
-        if (!requestUrl) {
-          await route.continue();
-          return;
-        }
-        if (!hostAllowed(requestUrl.toString(), config.scope.allowedHosts)) {
-          reportViolation(requestUrl.toString());
+      const requestUrl = isHttpUrl(request.url());
+      if (!requestUrl) {
+        await route.continue();
+        return;
+      }
+      if (!hostAllowed(requestUrl.toString(), config.scope.allowedHosts)) {
+        reportViolation(requestUrl.toString());
+        await route.abort('blockedbyclient');
+        return;
+      }
+      // The request's own URL is in scope. For GET/HEAD requests, peek at
+      // whether it is a redirect to an off-scope target before letting the
+      // browser follow it — applies to every GET/HEAD request, not just
+      // navigations, since any resource type can redirect. POST and other
+      // body-bearing methods are NOT peeked (peeking would re-send the
+      // request out-of-band, duplicating side effects like a login
+      // submission) — a non-GET/HEAD request whose redirect target is
+      // off-scope is a documented residual gap, not fixed here.
+      const method = request.method();
+      if (method !== 'GET' && method !== 'HEAD') {
+        await route.continue();
+        return;
+      }
+      let peek;
+      try {
+        peek = await route.fetch({ maxRedirects: 0 });
+      } catch {
+        // Could not determine where this would redirect — fail closed,
+        // do not let an unverified request proceed.
+        reportViolation(requestUrl.toString());
+        await route.abort('blockedbyclient');
+        return;
+      }
+      const status = peek.status();
+      const location = peek.headers()['location'];
+      if (status >= 300 && status < 400 && location !== undefined) {
+        const target = isHttpUrl(new URL(location, request.url()).toString());
+        if (
+          target &&
+          !hostAllowed(target.toString(), config.scope.allowedHosts)
+        ) {
+          reportViolation(target.toString());
           await route.abort('blockedbyclient');
           return;
         }
-        let peek;
-        try {
-          peek = await route.fetch({ maxRedirects: 0 });
-        } catch {
-          await route.continue();
-          return;
-        }
-        const status = peek.status();
-        const location = peek.headers()['location'];
-        if (status >= 300 && status < 400 && location !== undefined) {
-          const target = isHttpUrl(new URL(location, request.url()).toString());
-          if (
-            target &&
-            !hostAllowed(target.toString(), config.scope.allowedHosts)
-          ) {
-            reportViolation(target.toString());
-            await route.abort('blockedbyclient');
-            return;
-          }
-        }
-        await route.continue();
-        return;
-      }
-      const url = isHttpUrl(request.url());
-      if (!url) {
-        await route.continue();
-        return;
-      }
-      if (!hostAllowed(url.toString(), config.scope.allowedHosts)) {
-        reportViolation(url.toString());
-        await route.abort('blockedbyclient');
-        return;
       }
       await route.continue();
     } catch {

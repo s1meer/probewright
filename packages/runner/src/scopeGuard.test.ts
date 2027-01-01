@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import { parseQaConfig } from '@probewright/core';
+import { parseQaConfig, type QaConfig } from '@probewright/core';
 import { launchBrowser } from './browser.js';
 
 type Handler = (...args: unknown[]) => unknown;
 
 interface FakeRequest {
   url: () => string;
+  method: () => string;
   isNavigationRequest: () => boolean;
 }
 
@@ -106,6 +107,29 @@ vi.mock('playwright', () => ({
   },
 }));
 
+function makeConfig(): QaConfig {
+  return parseQaConfig({
+    baseUrl: 'https://allowed.test',
+    scope: { allowedHosts: ['allowed.test'], authorizedBy: 'tester' },
+    budgets: { maxStepsPerRun: 40, maxActionsPerBatch: 8 },
+    models: {
+      planner: { provider: 'p', model: 'm' },
+      writer: { provider: 'p', model: 'm' },
+      judge: { provider: 'p', model: 'm' },
+    },
+  });
+}
+
+async function loadGuard(): Promise<
+  (route: FakeRoute, request: FakeRequest) => Promise<void>
+> {
+  await launchBrowser(makeConfig(), []);
+  const registration = harness.routes.at(-1);
+  if (!registration) throw new Error('route handler was not registered');
+  expect(registration.pattern).toBe('**/*');
+  return registration.handler;
+}
+
 function makeRoute(
   fetchResult: { status: number; headers: Record<string, string> } | Error = {
     status: 200,
@@ -127,169 +151,132 @@ function makeRoute(
   };
 }
 
-function makeRequest(url: string, navigation = false): FakeRequest {
+function makeRequest(
+  url: string,
+  options: { method?: string; navigation?: boolean } = {},
+): FakeRequest {
   return {
     url: () => url,
-    isNavigationRequest: () => navigation,
+    method: () => options.method ?? 'GET',
+    isNavigationRequest: () => options.navigation ?? false,
   };
 }
 
 describe('installScopeGuard branch coverage', () => {
   it('exercises every guard branch deterministically', async () => {
-    const config = parseQaConfig({
-      baseUrl: 'https://allowed.test',
-      scope: { allowedHosts: ['allowed.test'], authorizedBy: 'tester' },
-      budgets: { maxStepsPerRun: 40, maxActionsPerBatch: 8 },
-      models: {
-        planner: { provider: 'p', model: 'm' },
-        writer: { provider: 'p', model: 'm' },
-        judge: { provider: 'p', model: 'm' },
-      },
+    const routeHandler = await loadGuard();
+    expect(harness.newContextCalls).toContainEqual({
+      serviceWorkers: 'block',
     });
-
-    await launchBrowser(config, []);
-    expect(harness.newContextCalls).toEqual([{ serviceWorkers: 'block' }]);
     expect(harness.isClosed()).toBe(true);
-    expect(harness.routes).toHaveLength(1);
-    expect(harness.routes[0]?.pattern).toBe('**/*');
 
-    const routeHandler = harness.routes[0]?.handler;
     const requestHandler = harness.contextHandlers.get('request');
     const pageHandler = harness.contextHandlers.get('page');
     const frameHandler = harness.pageHandlers.get('framenavigated');
-    expect(routeHandler).toBeDefined();
     expect(requestHandler).toBeDefined();
     expect(pageHandler).toBeDefined();
     expect(frameHandler).toBeDefined();
 
-    // Non-navigation: allowed http/https continue; non-http and unparseable
-    // also continue without being fetched.
-    for (const url of [
-      'https://allowed.test/page',
-      'http://allowed.test/page',
-      'data:text/html,ok',
-      'not a url',
-    ]) {
+    // Non-http and unparseable request URLs continue without peeking.
+    for (const url of ['data:text/html,ok', 'not a url']) {
       const route = makeRoute();
-      await routeHandler?.(route, makeRequest(url));
+      await routeHandler(route, makeRequest(url));
       expect(route.continue).toHaveBeenCalledOnce();
       expect(route.abort).not.toHaveBeenCalled();
       expect(route.fetch).not.toHaveBeenCalled();
     }
 
-    // Non-navigation: first off-scope request reports and aborts; later ones
-    // still abort.
+    // First off-scope request reports and aborts; later ones still abort.
     for (let i = 0; i < 2; i += 1) {
       const route = makeRoute();
-      await routeHandler?.(route, makeRequest('https://evil.example/'));
+      await routeHandler(route, makeRequest('https://evil.example/'));
       expect(route.abort).toHaveBeenCalledWith('blockedbyclient');
       expect(route.continue).not.toHaveBeenCalled();
       expect(route.fetch).not.toHaveBeenCalled();
     }
 
-    // Non-navigation: handler swallows continue/abort rejections.
+    // Non-GET/HEAD methods skip the peek; GET and HEAD are peeked.
+    const postRoute = makeRoute();
+    await routeHandler(
+      postRoute,
+      makeRequest('http://allowed.test/submit', { method: 'POST' }),
+    );
+    expect(postRoute.fetch).not.toHaveBeenCalled();
+    expect(postRoute.continue).toHaveBeenCalledOnce();
+
+    const headRoute = makeRoute();
+    await routeHandler(
+      headRoute,
+      makeRequest('http://allowed.test/page', { method: 'HEAD' }),
+    );
+    expect(headRoute.fetch).toHaveBeenCalledWith({ maxRedirects: 0 });
+    expect(headRoute.continue).toHaveBeenCalledOnce();
+
+    // GET peek: 200 non-redirect -> continue.
+    const okPeek = makeRoute({ status: 200, headers: {} });
+    await routeHandler(okPeek, makeRequest('http://allowed.test/page'));
+    expect(okPeek.fetch).toHaveBeenCalledWith({ maxRedirects: 0 });
+    expect(okPeek.continue).toHaveBeenCalledOnce();
+
+    // GET peek: 400 with location is not in the 3xx range -> continue.
+    const badRequestPeek = makeRoute({
+      status: 400,
+      headers: { location: 'https://evil.example/' },
+    });
+    await routeHandler(badRequestPeek, makeRequest('http://allowed.test/page'));
+    expect(badRequestPeek.continue).toHaveBeenCalledOnce();
+    expect(badRequestPeek.abort).not.toHaveBeenCalled();
+
+    // GET peek: 3xx without location -> continue.
+    const noLocationPeek = makeRoute({ status: 302, headers: {} });
+    await routeHandler(noLocationPeek, makeRequest('http://allowed.test/page'));
+    expect(noLocationPeek.continue).toHaveBeenCalledOnce();
+
+    // GET peek: 3xx with in-scope relative location -> continue.
+    const inScopePeek = makeRoute({
+      status: 302,
+      headers: { location: '/dashboard' },
+    });
+    await routeHandler(inScopePeek, makeRequest('https://allowed.test/login'));
+    expect(inScopePeek.continue).toHaveBeenCalledOnce();
+    expect(inScopePeek.abort).not.toHaveBeenCalled();
+
+    // GET peek: 3xx to a non-http(s) location -> continue.
+    const nonHttpPeek = makeRoute({
+      status: 302,
+      headers: { location: 'javascript:void(0)' },
+    });
+    await routeHandler(nonHttpPeek, makeRequest('http://allowed.test/page'));
+    expect(nonHttpPeek.continue).toHaveBeenCalledOnce();
+    expect(nonHttpPeek.abort).not.toHaveBeenCalled();
+
+    // GET peek: 3xx to an off-scope location -> abort before following.
+    const offScopePeek = makeRoute({
+      status: 302,
+      headers: { location: 'https://evil.example/' },
+    });
+    await routeHandler(
+      offScopePeek,
+      makeRequest('http://allowed.test/redirect'),
+    );
+    expect(offScopePeek.abort).toHaveBeenCalledWith('blockedbyclient');
+    expect(offScopePeek.continue).not.toHaveBeenCalled();
+
+    // Handler swallows continue/abort rejections.
     const failingContinue = makeRoute();
     failingContinue.continue.mockRejectedValueOnce(new Error('Target closed'));
     await expect(
-      routeHandler?.(failingContinue, makeRequest('http://allowed.test/page')),
+      routeHandler(
+        failingContinue,
+        makeRequest('http://allowed.test/page', { method: 'POST' }),
+      ),
     ).resolves.toBeUndefined();
 
     const failingAbort = makeRoute();
     failingAbort.abort.mockRejectedValueOnce(new Error('Target closed'));
     await expect(
-      routeHandler?.(failingAbort, makeRequest('https://evil.example/')),
+      routeHandler(failingAbort, makeRequest('https://evil.example/')),
     ).resolves.toBeUndefined();
-
-    // Navigation: non-http and malformed request URLs continue without peeking.
-    for (const url of ['data:text/html,ok', 'not a url']) {
-      const route = makeRoute();
-      await routeHandler?.(route, makeRequest(url, true));
-      expect(route.continue).toHaveBeenCalledOnce();
-      expect(route.abort).not.toHaveBeenCalled();
-      expect(route.fetch).not.toHaveBeenCalled();
-    }
-
-    // Navigation: off-scope request URL aborts immediately without fetching.
-    const offScopeNavigation = makeRoute();
-    await routeHandler?.(
-      offScopeNavigation,
-      makeRequest('https://evil.example/', true),
-    );
-    expect(offScopeNavigation.abort).toHaveBeenCalledWith('blockedbyclient');
-    expect(offScopeNavigation.continue).not.toHaveBeenCalled();
-    expect(offScopeNavigation.fetch).not.toHaveBeenCalled();
-
-    // Navigation: peek throws -> continue.
-    const throwingPeek = makeRoute(new Error('fetch failed'));
-    await routeHandler?.(
-      throwingPeek,
-      makeRequest('http://allowed.test/page', true),
-    );
-    expect(throwingPeek.fetch).toHaveBeenCalledWith({ maxRedirects: 0 });
-    expect(throwingPeek.continue).toHaveBeenCalledOnce();
-    expect(throwingPeek.abort).not.toHaveBeenCalled();
-
-    // Navigation: non-redirect peek -> continue.
-    const okPeek = makeRoute({ status: 200, headers: {} });
-    await routeHandler?.(okPeek, makeRequest('http://allowed.test/page', true));
-    expect(okPeek.continue).toHaveBeenCalledOnce();
-
-    // Navigation: 400 with a location header is not in the 3xx range.
-    const badRequestPeek = makeRoute({
-      status: 400,
-      headers: { location: 'https://evil.example/' },
-    });
-    await routeHandler?.(
-      badRequestPeek,
-      makeRequest('http://allowed.test/page', true),
-    );
-    expect(badRequestPeek.continue).toHaveBeenCalledOnce();
-    expect(badRequestPeek.abort).not.toHaveBeenCalled();
-
-    // Navigation: 3xx without a location header -> continue.
-    const noLocationPeek = makeRoute({ status: 302, headers: {} });
-    await routeHandler?.(
-      noLocationPeek,
-      makeRequest('http://allowed.test/page', true),
-    );
-    expect(noLocationPeek.continue).toHaveBeenCalledOnce();
-
-    // Navigation: 3xx with an in-scope relative location -> continue.
-    const inScopePeek = makeRoute({
-      status: 302,
-      headers: { location: '/dashboard' },
-    });
-    await routeHandler?.(
-      inScopePeek,
-      makeRequest('http://allowed.test/login', true),
-    );
-    expect(inScopePeek.continue).toHaveBeenCalledOnce();
-    expect(inScopePeek.abort).not.toHaveBeenCalled();
-
-    // Navigation: 3xx to a non-http(s) location -> continue.
-    const nonHttpPeek = makeRoute({
-      status: 302,
-      headers: { location: 'javascript:void(0)' },
-    });
-    await routeHandler?.(
-      nonHttpPeek,
-      makeRequest('http://allowed.test/page', true),
-    );
-    expect(nonHttpPeek.continue).toHaveBeenCalledOnce();
-    expect(nonHttpPeek.abort).not.toHaveBeenCalled();
-
-    // Navigation: 3xx to an off-scope location -> abort before following.
-    const offScopePeek = makeRoute({
-      status: 302,
-      headers: { location: 'https://evil.example/' },
-    });
-    await routeHandler?.(
-      offScopePeek,
-      makeRequest('http://allowed.test/redirect', true),
-    );
-    expect(offScopePeek.fetch).toHaveBeenCalledWith({ maxRedirects: 0 });
-    expect(offScopePeek.abort).toHaveBeenCalledWith('blockedbyclient');
-    expect(offScopePeek.continue).not.toHaveBeenCalled();
 
     // Request listener handles allowed, non-http, malformed, and off-scope.
     for (const url of [
@@ -318,5 +305,68 @@ describe('installScopeGuard branch coverage', () => {
     harness.setPopupUrl('https://evil.example/');
     popupFrameHandler?.(harness.popupMainFrame);
     popupFrameHandler?.(harness.otherFrame);
+  });
+
+  it('fails closed when a GET peek throws', async () => {
+    const routeHandler = await loadGuard();
+    const route = makeRoute(new Error('peek failed'));
+
+    await routeHandler(
+      route,
+      makeRequest('http://allowed.test/page', { method: 'GET' }),
+    );
+
+    expect(route.fetch).toHaveBeenCalledWith({ maxRedirects: 0 });
+    expect(route.abort).toHaveBeenCalledWith('blockedbyclient');
+    expect(route.continue).not.toHaveBeenCalled();
+  });
+
+  it('blocks a non-navigation GET whose redirect target is off-scope', async () => {
+    const routeHandler = await loadGuard();
+    const route = makeRoute({
+      status: 302,
+      headers: { location: 'https://evil.example/asset' },
+    });
+
+    await routeHandler(
+      route,
+      makeRequest('http://allowed.test/image.png', {
+        method: 'GET',
+        navigation: false,
+      }),
+    );
+
+    expect(route.fetch).toHaveBeenCalledWith({ maxRedirects: 0 });
+    expect(route.abort).toHaveBeenCalledWith('blockedbyclient');
+    expect(route.continue).not.toHaveBeenCalled();
+  });
+
+  it('checks a POST URL but intentionally does not peek its redirect target', async () => {
+    // Residual gap (documented in done.md): POST/PUT/etc. are not peeked
+    // because an out-of-band peek would duplicate side effects such as a
+    // login submission. Their own URL is still host-checked; only a
+    // non-GET/HEAD request's redirect target is left unverified here.
+    const routeHandler = await loadGuard();
+
+    const offScopePost = makeRoute();
+    await routeHandler(
+      offScopePost,
+      makeRequest('https://evil.example/submit', { method: 'POST' }),
+    );
+    expect(offScopePost.abort).toHaveBeenCalledWith('blockedbyclient');
+    expect(offScopePost.continue).not.toHaveBeenCalled();
+    expect(offScopePost.fetch).not.toHaveBeenCalled();
+
+    const redirectingPost = makeRoute({
+      status: 302,
+      headers: { location: 'https://evil.example/' },
+    });
+    await routeHandler(
+      redirectingPost,
+      makeRequest('http://allowed.test/login', { method: 'POST' }),
+    );
+    expect(redirectingPost.fetch).not.toHaveBeenCalled();
+    expect(redirectingPost.continue).toHaveBeenCalledOnce();
+    expect(redirectingPost.abort).not.toHaveBeenCalled();
   });
 });
