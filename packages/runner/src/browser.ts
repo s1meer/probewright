@@ -1,5 +1,11 @@
-import { chromium, type Page } from 'playwright';
+import {
+  chromium,
+  type BrowserContext,
+  type Page,
+  type Request,
+} from 'playwright';
 import { hostAllowed, type Action, type QaConfig } from '@probewright/core';
+import { OffScopeRequestError } from './errors.js';
 import type { LaunchBrowser } from './run.js';
 
 export async function runActionsOnPage(
@@ -13,7 +19,10 @@ export async function runActionsOnPage(
     switch (action.kind) {
       case 'navigate': {
         if (!hostAllowed(action.url, config.scope.allowedHosts)) {
-          throw new Error(`off-scope navigate: ${action.url}`);
+          throw new OffScopeRequestError(
+            action.url,
+            `off-scope navigate: ${action.url}`,
+          );
         }
         await page.goto(action.url);
         break;
@@ -140,11 +149,129 @@ export async function runActionsOnPage(
   }
 }
 
+function installScopeGuard(
+  context: BrowserContext,
+  config: QaConfig,
+): Promise<never> {
+  let reject!: (err: Error) => void;
+  const violation = new Promise<never>((_, rej) => {
+    reject = rej;
+  });
+  let reported = false;
+
+  function isHttpUrl(raw: string): URL | undefined {
+    try {
+      const parsed = new URL(raw);
+      return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+        ? parsed
+        : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  function reportViolation(url: string): void {
+    if (reported) return;
+    reported = true;
+    reject(new OffScopeRequestError(url, `off-scope request: ${url}`));
+  }
+
+  function watchPage(page: Page): void {
+    page.on('framenavigated', (frame) => {
+      if (frame !== page.mainFrame()) return;
+      const url = isHttpUrl(frame.url());
+      if (url && !hostAllowed(url.toString(), config.scope.allowedHosts)) {
+        reportViolation(url.toString());
+      }
+    });
+  }
+
+  function watchRequest(request: Request): void {
+    // Defense-in-depth: redirect hops are not always delivered to the
+    // context.route handler in Playwright, but they are visible here.
+    const url = isHttpUrl(request.url());
+    if (url && !hostAllowed(url.toString(), config.scope.allowedHosts)) {
+      reportViolation(url.toString());
+    }
+  }
+
+  context.on('page', watchPage);
+  context.on('request', watchRequest);
+  for (const page of context.pages()) {
+    watchPage(page);
+  }
+
+  void context.route('**/*', async (route, request) => {
+    try {
+      const requestUrl = isHttpUrl(request.url());
+      if (!requestUrl) {
+        await route.continue();
+        return;
+      }
+      if (!hostAllowed(requestUrl.toString(), config.scope.allowedHosts)) {
+        reportViolation(requestUrl.toString());
+        await route.abort('blockedbyclient');
+        return;
+      }
+      // The request's own URL is in scope. For GET/HEAD requests, peek at
+      // whether it is a redirect to an off-scope target before letting the
+      // browser follow it — applies to every GET/HEAD request, not just
+      // navigations, since any resource type can redirect. POST and other
+      // body-bearing methods are NOT peeked (peeking would re-send the
+      // request out-of-band, duplicating side effects like a login
+      // submission) — a non-GET/HEAD request whose redirect target is
+      // off-scope is a documented residual gap, not fixed here.
+      const method = request.method();
+      if (method !== 'GET' && method !== 'HEAD') {
+        await route.continue();
+        return;
+      }
+      let peek;
+      try {
+        peek = await route.fetch({ maxRedirects: 0 });
+      } catch {
+        // Could not determine where this would redirect — fail closed,
+        // do not let an unverified request proceed.
+        reportViolation(requestUrl.toString());
+        await route.abort('blockedbyclient');
+        return;
+      }
+      const status = peek.status();
+      const location = peek.headers()['location'];
+      if (status >= 300 && status < 400 && location !== undefined) {
+        const target = isHttpUrl(new URL(location, request.url()).toString());
+        if (
+          target &&
+          !hostAllowed(target.toString(), config.scope.allowedHosts)
+        ) {
+          reportViolation(target.toString());
+          await route.abort('blockedbyclient');
+          return;
+        }
+      }
+      await route.continue();
+    } catch {
+      // Route handler must never produce an unhandled rejection —
+      // e.g. route.continue()/abort() can reject with "Target
+      // closed" once browser.close() races in after a violation.
+    }
+  });
+
+  return violation;
+}
+
 export const launchBrowser: LaunchBrowser = async (config, actions) => {
   const browser = await chromium.launch({ headless: true });
   try {
-    const page = await browser.newPage();
-    await runActionsOnPage(page, actions, config);
+    const context = await browser.newContext({ serviceWorkers: 'block' });
+    const page = await context.newPage();
+    const violation = installScopeGuard(context, config);
+    const actionsPromise = runActionsOnPage(page, actions, config);
+    actionsPromise.catch(() => {
+      // The race below observes the original promise; this suppresses an
+      // unhandled rejection if the violation wins and actions fails later.
+    });
+    await Promise.race([actionsPromise, violation]);
   } finally {
     await browser.close();
   }

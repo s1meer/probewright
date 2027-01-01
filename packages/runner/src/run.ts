@@ -1,4 +1,5 @@
 import type { Action, BatchResult, QaConfig } from '@probewright/core';
+import { OffScopeRequestError } from './errors.js';
 import { gateBatch } from './gate.js';
 import { writeTrace } from './trace.js';
 
@@ -52,6 +53,22 @@ export async function runBatch(
   }
 
   const tracePath = await writeTrace(traceDir, { batch: 'accepted' });
-  await options.launchBrowser(config, actions);
+  try {
+    await options.launchBrowser(config, actions);
+  } catch (error) {
+    if (error instanceof OffScopeRequestError) {
+      try {
+        await writeTrace(traceDir, {
+          batch: 'refused',
+          index: -1,
+          reason: error.message,
+        });
+      } catch {
+        // Best-effort trace rewrite — never let a secondary failure here
+        // mask the real violation below.
+      }
+    }
+    throw error;
+  }
   return { status: 'accepted', tracePath };
 }

@@ -6,6 +6,9 @@ import { renderDashboardPage } from './pages/dashboard.js';
 import { handleQuoteSubmit, renderQuotePage } from './pages/quote.js';
 import { handleReviewConfirm, renderReviewPage } from './pages/review.js';
 import { renderHistoryPage } from './pages/history.js';
+import { renderNavLinkPage } from './pages/navLink.js';
+import { renderNavPopupPage } from './pages/navPopup.js';
+import { renderNavIframePage } from './pages/navIframe.js';
 
 export function createServer(): http.Server {
   return http.createServer((req, res) => {
@@ -102,6 +105,30 @@ export function createServer(): http.Server {
       }
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(renderHistoryPage());
+      return;
+    }
+
+    if (method === 'GET' && pathname === '/nav-link') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(renderNavLinkPage());
+      return;
+    }
+
+    if (method === 'GET' && pathname === '/nav-popup') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(renderNavPopupPage());
+      return;
+    }
+
+    if (method === 'GET' && pathname === '/nav-iframe') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(renderNavIframePage());
+      return;
+    }
+
+    if (method === 'GET' && pathname === '/redirect-off-scope') {
+      res.writeHead(302, { Location: 'https://evil.example/' });
+      res.end();
       return;
     }
 
