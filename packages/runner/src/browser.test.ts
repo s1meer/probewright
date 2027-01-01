@@ -18,7 +18,11 @@ import {
 import { chromium, type Browser, type Page } from 'playwright';
 import { parseQaConfig, type Action, type QaConfig } from '@probewright/core';
 import { createServer } from '@probewright/demo-app';
-import { launchBrowser, runActionsOnPage } from './browser.js';
+import {
+  launchBrowser,
+  openScopedSession,
+  runActionsOnPage,
+} from './browser.js';
 import { OffScopeRequestError } from './errors.js';
 import { runBatch, type RunBatchResult } from './run.js';
 
@@ -1026,4 +1030,78 @@ describe('browser adapter', () => {
     },
     TIMEOUT_MS,
   );
+
+  describe('openScopedSession', () => {
+    it(
+      'runs actions one at a time on the same page, preserving state across calls',
+      async () => {
+        const session = await openScopedSession(config);
+        try {
+          for (const action of loginActions()) {
+            await session.runAction(action);
+          }
+          expect(session.page.url()).toContain('/dashboard');
+          const banner = await session.page
+            .locator('#welcome-banner')
+            .textContent();
+          expect(banner).toContain(userEmail);
+        } finally {
+          await session.close();
+        }
+      },
+      TIMEOUT_MS,
+    );
+
+    it(
+      'rejects a later action immediately, without running it, once a browser-level violation has fired',
+      async () => {
+        const session = await openScopedSession(config);
+        try {
+          // A real browser-level violation (popup to an off-scope host),
+          // not the explicit navigate-action check — that one throws
+          // locally inside runOneAction without touching the session-wide
+          // violation promise, so it wouldn't poison later actions.
+          await session.runAction({
+            kind: 'navigate',
+            url: `http://127.0.0.1:${port}/nav-popup`,
+          });
+          await expect(
+            session.runAction({
+              kind: 'click',
+              ref: '#popup-button',
+              why: 'Open popup',
+            }),
+          ).rejects.toBeInstanceOf(OffScopeRequestError);
+
+          const urlBeforeThirdAction = session.page.url();
+          await expect(
+            session.runAction({
+              kind: 'navigate',
+              url: `http://127.0.0.1:${port}/login`,
+            }),
+          ).rejects.toBeInstanceOf(OffScopeRequestError);
+          // The third, otherwise-valid action never actually ran.
+          expect(session.page.url()).toBe(urlBeforeThirdAction);
+        } finally {
+          await session.close();
+        }
+      },
+      TIMEOUT_MS,
+    );
+
+    it(
+      'rejects further actions after close() instead of hanging',
+      async () => {
+        const session = await openScopedSession(config);
+        await session.close();
+        await expect(
+          session.runAction({
+            kind: 'navigate',
+            url: `http://127.0.0.1:${port}/login`,
+          }),
+        ).rejects.toThrow();
+      },
+      TIMEOUT_MS,
+    );
+  });
 });

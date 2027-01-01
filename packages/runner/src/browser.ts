@@ -8,14 +8,13 @@ import { hostAllowed, type Action, type QaConfig } from '@probewright/core';
 import { OffScopeRequestError } from './errors.js';
 import type { LaunchBrowser } from './run.js';
 
-export async function runActionsOnPage(
+async function runOneAction(
   page: Page,
-  actions: Action[],
+  action: Action,
   config: QaConfig,
+  extracted: Map<string, string>,
 ): Promise<void> {
-  const extracted = new Map<string, string>();
-
-  for (const action of actions) {
+  {
     switch (action.kind) {
       case 'navigate': {
         if (!hostAllowed(action.url, config.scope.allowedHosts)) {
@@ -149,6 +148,17 @@ export async function runActionsOnPage(
   }
 }
 
+export async function runActionsOnPage(
+  page: Page,
+  actions: Action[],
+  config: QaConfig,
+): Promise<void> {
+  const extracted = new Map<string, string>();
+  for (const action of actions) {
+    await runOneAction(page, action, config, extracted);
+  }
+}
+
 function installScopeGuard(
   context: BrowserContext,
   config: QaConfig,
@@ -260,19 +270,58 @@ function installScopeGuard(
   return violation;
 }
 
-export const launchBrowser: LaunchBrowser = async (config, actions) => {
+export interface ScopedSession {
+  readonly page: Page;
+  runAction(action: Action): Promise<void>;
+  close(): Promise<void>;
+}
+
+// A persistent browser session driven one action at a time, for callers
+// (e.g. a model-driven run loop) that need to observe page state between
+// actions rather than executing a whole pre-planned batch at once.
+// launchBrowser below is a thin wrapper over this for the existing
+// whole-batch use case.
+export async function openScopedSession(
+  config: QaConfig,
+): Promise<ScopedSession> {
   const browser = await chromium.launch({ headless: true });
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  const page = await context.newPage();
+  const violation = installScopeGuard(context, config);
+  violation.catch(() => {
+    // Ensure `violation` always has a handler attached immediately, even
+    // if no action is ever run on this session (e.g. an empty batch) —
+    // otherwise a later rejection would be an unhandled rejection.
+  });
+  // Shared across every runAction call on this session, matching
+  // runActionsOnPage's existing per-batch semantics: an extract in one
+  // action is visible to a value-equals assert in a later one, for the
+  // lifetime of the session (not just within a single runAction call).
+  const extracted = new Map<string, string>();
+  return {
+    page,
+    async runAction(action) {
+      const actionPromise = runOneAction(page, action, config, extracted);
+      actionPromise.catch(() => {
+        // The race below observes the original promise; this suppresses an
+        // unhandled rejection if the violation wins and the action fails
+        // later, after browser.close() races in.
+      });
+      await Promise.race([actionPromise, violation]);
+    },
+    async close() {
+      await browser.close();
+    },
+  };
+}
+
+export const launchBrowser: LaunchBrowser = async (config, actions) => {
+  const session = await openScopedSession(config);
   try {
-    const context = await browser.newContext({ serviceWorkers: 'block' });
-    const page = await context.newPage();
-    const violation = installScopeGuard(context, config);
-    const actionsPromise = runActionsOnPage(page, actions, config);
-    actionsPromise.catch(() => {
-      // The race below observes the original promise; this suppresses an
-      // unhandled rejection if the violation wins and actions fails later.
-    });
-    await Promise.race([actionsPromise, violation]);
+    for (const action of actions) {
+      await session.runAction(action);
+    }
   } finally {
-    await browser.close();
+    await session.close();
   }
 };
