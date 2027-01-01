@@ -201,9 +201,43 @@ function installScopeGuard(
     watchPage(page);
   }
 
-  void context.route('**/*', async (route) => {
+  void context.route('**/*', async (route, request) => {
     try {
-      const url = isHttpUrl(route.request().url());
+      if (request.isNavigationRequest()) {
+        const requestUrl = isHttpUrl(request.url());
+        if (!requestUrl) {
+          await route.continue();
+          return;
+        }
+        if (!hostAllowed(requestUrl.toString(), config.scope.allowedHosts)) {
+          reportViolation(requestUrl.toString());
+          await route.abort('blockedbyclient');
+          return;
+        }
+        let peek;
+        try {
+          peek = await route.fetch({ maxRedirects: 0 });
+        } catch {
+          await route.continue();
+          return;
+        }
+        const status = peek.status();
+        const location = peek.headers()['location'];
+        if (status >= 300 && status < 400 && location !== undefined) {
+          const target = isHttpUrl(new URL(location, request.url()).toString());
+          if (
+            target &&
+            !hostAllowed(target.toString(), config.scope.allowedHosts)
+          ) {
+            reportViolation(target.toString());
+            await route.abort('blockedbyclient');
+            return;
+          }
+        }
+        await route.continue();
+        return;
+      }
+      const url = isHttpUrl(request.url());
       if (!url) {
         await route.continue();
         return;
