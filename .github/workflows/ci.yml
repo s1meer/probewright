@@ -22,6 +22,8 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      - run: pnpm exec playwright install --with-deps chromium
+
       - run: pnpm -r typecheck
 
       - run: pnpm -r lint
