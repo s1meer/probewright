@@ -108,11 +108,28 @@ unknown>` by design — **stays deferred**, not resolved today. It accepts
   `../probewright-review`, it would overwrite it with the
   Implementer-style tracked version.
 
-Next: Week 3, Day 1 — "the browser adapter." `PLAN.md`'s Week 3 table has
-no per-day items chosen yet (same as Week 2's Days 4–6 were blank until
-chosen in-session); Week 3's "done when" is "a scripted action list logs
-in to the demo app, and an off-scope navigate shows as refused in
-`trace.json`." Specific Day 1 scope to be picked next session.
+Week 3, Round 1 (2027-01-01) landed: scaffolded `@probewright/runner`
+(package.json/tsconfig/vitest config, `version` export + one test, dep on
+`@probewright/core` + `playwright`). CI step added to install headless
+Chromium. First CI run on `main` went red
+(`ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL: Command "playwright" not found` —
+root `pnpm exec` can't see a bin that only lives in
+`packages/runner/node_modules/.bin`); fixed by scoping the step to
+`pnpm --filter @probewright/runner exec playwright install --with-deps
+chromium`, sent back to the Implementer as the exact fix per `AGENTS.md`
+(same fix applied directly to `main` too, since the scaffold was already
+merged before CI caught it). CI green on `main` at `26aaa3a` on the
+second run. Routine round — no Reviewer (no runner logic, browser
+launch, network, or file writes yet).
+
+Tests: unchanged core/demo-app counts (186 + 36); `@probewright/runner`
+has 1 test, 100% coverage (no threshold enforced yet — scaffolding only).
+
+Next: Week 3, Round 2 — pre-flight scope gate. The whole action list must
+validate against `checkBatch`/`scope.allowedHosts` before any browser
+launches; a refused list writes a `trace.json` refused entry without
+calling the browser-launch function at all. Risky (file writes, touches
+the runner) — Reviewer comes in starting this round.
 
 See `PLAN.md` for the full 10-week schedule, `AGENTS.md` for the team
 setup, and `JOURNAL.md` for day-by-day detail.
