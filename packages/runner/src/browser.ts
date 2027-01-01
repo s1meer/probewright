@@ -134,6 +134,15 @@ async function runOneAction(
       }
       case 'extract': {
         const value = await page.locator(action.ref).first().textContent();
+        // Playwright's own type for textContent() is `string | null` (null
+        // on a detached element) — a real possible value per its contract,
+        // not dead code, even though naturally triggering it in a
+        // deterministic test would need a fake Page. The explicit mock
+        // that used to exercise this branch was deleted along with
+        // runActionsOnPage (the unguarded test helper it required — see
+        // review/2027-01-01-week4-review.md, finding M4); accepted as an
+        // explained, untested defensive branch rather than reintroducing
+        // a raw-page bypass of the scope guard just for this line.
         extracted.set(action.as, value ?? '');
         break;
       }
@@ -150,17 +159,6 @@ async function runOneAction(
         );
       }
     }
-  }
-}
-
-export async function runActionsOnPage(
-  page: Page,
-  actions: Action[],
-  config: QaConfig,
-): Promise<void> {
-  const extracted = new Map<string, string>();
-  for (const action of actions) {
-    await runOneAction(page, action, config, extracted);
   }
 }
 
@@ -313,10 +311,10 @@ export async function openScopedSession(
   // session immediately can race the (otherwise fire-and-forget) route
   // registration and surface an unhandled "Target closed" rejection.
   await ready;
-  // Shared across every runAction call on this session, matching
-  // runActionsOnPage's existing per-batch semantics: an extract in one
-  // action is visible to a value-equals assert in a later one, for the
-  // lifetime of the session (not just within a single runAction call).
+  // Shared across every runAction call on this session: an extract in
+  // one action is visible to a value-equals assert in a later one, for
+  // the lifetime of the session (not just within a single runAction
+  // call).
   const extracted = new Map<string, string>();
   return {
     page,
