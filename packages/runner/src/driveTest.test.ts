@@ -476,6 +476,82 @@ describe('driveQaTest', () => {
   );
 
   it(
+    'retries once when the model answers with the wrong number of actions, then succeeds',
+    async () => {
+      let calls = 0;
+      const flakyCountModel: ModelAdapter = {
+        async generate(request: ModelRequest) {
+          calls += 1;
+          if (calls === 1) {
+            return {
+              text: JSON.stringify([
+                { kind: 'navigate', url: `http://127.0.0.1:${port}/login` },
+                { kind: 'navigate', url: `http://127.0.0.1:${port}/login` },
+              ]),
+              usage: { inputTokens: 1, outputTokens: 1 },
+            };
+          }
+          return fakeModel.generate(request);
+        },
+      };
+
+      const qaFile = parseQaFile(readLoginQaFile(), {
+        knownRuleNames: new Set(['credentials-not-logged']),
+      });
+      const test = qaFile.tests[0]!;
+      const oneStepTest = { ...test, steps: test.steps.slice(0, 1) };
+
+      const result = await driveQaTest({
+        test: oneStepTest,
+        frontMatter: qaFile.frontMatter,
+        config,
+        session,
+        model: flakyCountModel,
+      });
+
+      expect(result.stepsRun).toBe(1);
+      expect(calls).toBe(2);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'fails with the wrapped retry message when the model answers with the wrong count on both attempts',
+    async () => {
+      const alwaysChattyModel: ModelAdapter = {
+        async generate() {
+          return {
+            text: JSON.stringify([
+              { kind: 'navigate', url: `http://127.0.0.1:${port}/login` },
+              { kind: 'navigate', url: `http://127.0.0.1:${port}/login` },
+            ]),
+            usage: { inputTokens: 1, outputTokens: 1 },
+          };
+        },
+      };
+
+      const qaFile = parseQaFile(readLoginQaFile(), {
+        knownRuleNames: new Set(['credentials-not-logged']),
+      });
+      const test = qaFile.tests[0]!;
+      const oneStepTest = { ...test, steps: test.steps.slice(0, 1) };
+
+      await expect(
+        driveQaTest({
+          test: oneStepTest,
+          frontMatter: qaFile.frontMatter,
+          config,
+          session,
+          model: alwaysChattyModel,
+        }),
+      ).rejects.toThrow(
+        /did not parse after one retry: expected exactly one action/,
+      );
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
     'throws a clear error when a secret fill is not a {{NAME}} placeholder',
     async () => {
       const badSecretModel: ModelAdapter = {

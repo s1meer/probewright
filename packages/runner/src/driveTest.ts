@@ -100,7 +100,7 @@ async function driveOneStep(
   const firstReply = await callModel(instruction, undefined, ctx);
   let actions: Action[];
   try {
-    actions = parseReply(firstReply);
+    actions = parseAndValidateReply(firstReply);
   } catch (firstError) {
     const parseError = describeError(firstError);
     const retryReply = await callModel(
@@ -109,18 +109,12 @@ async function driveOneStep(
       ctx,
     );
     try {
-      actions = parseReply(retryReply);
+      actions = parseAndValidateReply(retryReply);
     } catch (secondError) {
       throw new Error(
         `model reply did not parse after one retry: ${describeError(secondError)}`,
       );
     }
-  }
-
-  if (actions.length !== 1) {
-    throw new Error(
-      `expected exactly one action from the model, got ${actions.length}`,
-    );
   }
   const rawAction = actions[0]!;
 
@@ -224,6 +218,20 @@ function parseReply(text: string): Action[] {
     throw new Error(`model reply is not valid JSON: ${describeError(error)}`);
   }
   return parseActions(parsed);
+}
+
+// Parsing and the one-action-per-step requirement share the same one-retry
+// budget: a reply that parses fine but answers with zero or several actions
+// is just as recoverable as a malformed one, and gets exactly the same
+// second chance, not an extra one stacked on top.
+function parseAndValidateReply(text: string): Action[] {
+  const actions = parseReply(text);
+  if (actions.length !== 1) {
+    throw new Error(
+      `expected exactly one action from the model, got ${actions.length}`,
+    );
+  }
+  return actions;
 }
 
 function describeError(error: unknown): string {
