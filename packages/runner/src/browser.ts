@@ -107,8 +107,13 @@ async function runOneAction(
               );
             }
             if (actual !== check.expected) {
+              // Never interpolate the real extracted/expected values here —
+              // either could be a secret the page happened to display (see
+              // Week 4 review finding H1). Report shape only: the variable
+              // name and the actual value's length, nothing that could
+              // itself be the leaked value.
               throw new Error(
-                `assertion failed: ${check.variable} expected ${JSON.stringify(check.expected)} but got ${JSON.stringify(actual)}`,
+                `assertion failed: ${check.variable} expected <redacted> but got <redacted, ${actual.length} chars>`,
               );
             }
             break;
@@ -129,6 +134,15 @@ async function runOneAction(
       }
       case 'extract': {
         const value = await page.locator(action.ref).first().textContent();
+        // Playwright's own type for textContent() is `string | null` (null
+        // on a detached element) — a real possible value per its contract,
+        // not dead code, even though naturally triggering it in a
+        // deterministic test would need a fake Page. The explicit mock
+        // that used to exercise this branch was deleted along with
+        // runActionsOnPage (the unguarded test helper it required — see
+        // review/2027-01-01-week4-review.md, finding M4); accepted as an
+        // explained, untested defensive branch rather than reintroducing
+        // a raw-page bypass of the scope guard just for this line.
         extracted.set(action.as, value ?? '');
         break;
       }
@@ -145,17 +159,6 @@ async function runOneAction(
         );
       }
     }
-  }
-}
-
-export async function runActionsOnPage(
-  page: Page,
-  actions: Action[],
-  config: QaConfig,
-): Promise<void> {
-  const extracted = new Map<string, string>();
-  for (const action of actions) {
-    await runOneAction(page, action, config, extracted);
   }
 }
 
@@ -268,6 +271,25 @@ function installScopeGuard(
           await route.abort('blockedbyclient');
           return;
         }
+        // 307/308 preserve the original method and body on the follow-up
+        // request, unlike 301/302/303 (which downgrade to GET). A target
+        // equal to the request's own URL would have the browser re-issue
+        // the exact same request a second time once fulfilled with this
+        // redirect — the peek above already sent it once (review/2027-01-
+        // 01-week4-review.md, finding L2). This is neither off-scope nor
+        // unverifiable, so don't report it as a violation or fail the
+        // step — fulfill with a neutral, non-redirect response instead of
+        // the real one, so the browser has nothing left to follow and the
+        // calling action completes normally. The request was sent exactly
+        // once, by the peek above, and never again.
+        if (
+          (status === 307 || status === 308) &&
+          target !== undefined &&
+          target.toString() === requestUrl.toString()
+        ) {
+          await route.fulfill({ status: 200, body: '' });
+          return;
+        }
       }
       await route.fulfill({ response: peek });
     } catch {
@@ -308,10 +330,10 @@ export async function openScopedSession(
   // session immediately can race the (otherwise fire-and-forget) route
   // registration and surface an unhandled "Target closed" rejection.
   await ready;
-  // Shared across every runAction call on this session, matching
-  // runActionsOnPage's existing per-batch semantics: an extract in one
-  // action is visible to a value-equals assert in a later one, for the
-  // lifetime of the session (not just within a single runAction call).
+  // Shared across every runAction call on this session: an extract in
+  // one action is visible to a value-equals assert in a later one, for
+  // the lifetime of the session (not just within a single runAction
+  // call).
   const extracted = new Map<string, string>();
   return {
     page,

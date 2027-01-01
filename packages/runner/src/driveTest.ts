@@ -4,6 +4,7 @@ import {
   parseActions,
   type Action,
   type QaConfig,
+  type QaStep,
   type QaTest,
 } from '@probewright/core';
 import type { ScopedSession } from './browser.js';
@@ -55,6 +56,10 @@ export async function driveQaTest(
     outputTokens: 0,
     costUsd: 0,
   };
+  // Persists across steps (unlike the per-step StepContext) so the next
+  // step's first call can still be projected from the last step's last
+  // call, not just within a single step's retry.
+  const lastCallUsage: LastCallUsage = {};
 
   for (const step of test.steps) {
     if (state.stepsRun >= config.budgets.maxStepsPerRun) {
@@ -62,18 +67,24 @@ export async function driveQaTest(
         `exceeded maxStepsPerRun (${config.budgets.maxStepsPerRun})`,
       );
     }
-    await driveOneStep(step.text, {
+    await driveOneStep(step, {
       vars,
       secretNames,
       config,
       session,
       model,
       state,
+      lastCallUsage,
     });
     state.stepsRun += 1;
   }
 
   return state;
+}
+
+interface LastCallUsage {
+  inputTokens?: number;
+  outputTokens?: number;
 }
 
 interface StepContext {
@@ -83,6 +94,7 @@ interface StepContext {
   session: ScopedSession;
   model: ModelAdapter;
   state: DriveTestResult;
+  lastCallUsage: LastCallUsage;
 }
 
 const STEP_MARKER_PATTERN = /^(?:\d+\.|-)\s+/;
@@ -91,16 +103,14 @@ function stripStepMarker(text: string): string {
   return text.replace(STEP_MARKER_PATTERN, '');
 }
 
-async function driveOneStep(
-  rawInstruction: string,
-  ctx: StepContext,
-): Promise<void> {
-  const instruction = resolveVars(stripStepMarker(rawInstruction), ctx.vars);
+async function driveOneStep(step: QaStep, ctx: StepContext): Promise<void> {
+  const instruction = resolveVars(stripStepMarker(step.text), ctx.vars);
+  checkInstructionForLiteralSecrets(instruction, step.line, ctx.secretNames);
 
   const firstReply = await callModel(instruction, undefined, ctx);
   let actions: Action[];
   try {
-    actions = parseReply(firstReply);
+    actions = parseAndValidateReply(firstReply);
   } catch (firstError) {
     const parseError = describeError(firstError);
     const retryReply = await callModel(
@@ -109,18 +119,12 @@ async function driveOneStep(
       ctx,
     );
     try {
-      actions = parseReply(retryReply);
+      actions = parseAndValidateReply(retryReply);
     } catch (secondError) {
       throw new Error(
         `model reply did not parse after one retry: ${describeError(secondError)}`,
       );
     }
-  }
-
-  if (actions.length !== 1) {
-    throw new Error(
-      `expected exactly one action from the model, got ${actions.length}`,
-    );
   }
   const rawAction = actions[0]!;
 
@@ -146,7 +150,8 @@ async function callModel(
   ctx: StepContext,
 ): Promise<string> {
   checkModelCallBudget(ctx);
-  const elements = await collectElements(ctx.session.page);
+  checkProjectedTokenAndCostBudget(ctx);
+  const elements = await collectElements(ctx.session.page, ctx.secretNames);
   const request: ModelRequest = {
     instruction,
     pageBaseUrl: ctx.config.baseUrl,
@@ -160,6 +165,8 @@ async function callModel(
   ctx.state.modelCalls += 1;
   ctx.state.inputTokens += reply.usage.inputTokens;
   ctx.state.outputTokens += reply.usage.outputTokens;
+  ctx.lastCallUsage.inputTokens = reply.usage.inputTokens;
+  ctx.lastCallUsage.outputTokens = reply.usage.outputTokens;
   checkTokenAndCostBudget(ctx);
   return reply.text;
 }
@@ -171,6 +178,55 @@ function checkModelCallBudget(ctx: StepContext): void {
     ctx.state.modelCalls >= maxModelCallsPerRun
   ) {
     throw new Error(`exceeded maxModelCallsPerRun (${maxModelCallsPerRun})`);
+  }
+}
+
+// Best-effort, run before every call starting with the second one: project
+// this call's usage from the last call's *actual* usage and refuse to make
+// a call very likely to push the run over budget, rather than spending on
+// it first and discovering that after (review/2027-01-01-week4-review.md,
+// finding M2). Can't run before the very first call — there's nothing to
+// project from yet, so that one is still only caught by the existing
+// post-call checkTokenAndCostBudget below, unchanged. And because it's a
+// projection rather than a guarantee (a call can always use more than the
+// last one did), checkTokenAndCostBudget stays as the real backstop in
+// every case, not just the first.
+function checkProjectedTokenAndCostBudget(ctx: StepContext): void {
+  const { inputTokens: lastInput, outputTokens: lastOutput } =
+    ctx.lastCallUsage;
+  if (lastInput === undefined || lastOutput === undefined) {
+    return;
+  }
+  const { budgets } = ctx.config;
+  if (budgets.maxTokensPerRun !== undefined) {
+    const projected =
+      ctx.state.inputTokens + ctx.state.outputTokens + lastInput + lastOutput;
+    if (projected > budgets.maxTokensPerRun) {
+      throw new Error(
+        `exceeded maxTokensPerRun (${budgets.maxTokensPerRun}): the next call is projected to use ${projected} total, based on the last call's usage`,
+      );
+    }
+  }
+  if (budgets.maxCostUsd !== undefined) {
+    const planner = ctx.config.models.planner;
+    // No missing-price-config check here (unlike checkTokenAndCostBudget
+    // below): if that misconfiguration exists, the post-call check after
+    // the very first call already throws before a second call is ever
+    // attempted, so this function never runs with maxCostUsd set and the
+    // price fields missing — re-validating it here would be unreachable.
+    if (
+      planner.costPerInputTokenUsd !== undefined &&
+      planner.costPerOutputTokenUsd !== undefined
+    ) {
+      const projectedCost =
+        (ctx.state.inputTokens + lastInput) * planner.costPerInputTokenUsd +
+        (ctx.state.outputTokens + lastOutput) * planner.costPerOutputTokenUsd;
+      if (projectedCost > budgets.maxCostUsd) {
+        throw new Error(
+          `exceeded maxCostUsd (${budgets.maxCostUsd}): the next call is projected to cost $${projectedCost.toFixed(6)}, based on the last call's usage`,
+        );
+      }
+    }
   }
 }
 
@@ -216,6 +272,29 @@ function resolveVars(text: string, vars: Record<string, string>): string {
   });
 }
 
+// Catches an authoring mistake the parser can't: a .qa.md step typed with
+// a secret's real value directly in its text instead of the {{NAME}}
+// placeholder (review/2027-01-01-week4-review.md, finding L5). Runs on
+// the fully resolved instruction — exactly what would otherwise reach the
+// model — before any model call is made. Deliberately names only the
+// step, not which secret matched or its value: an author debugging this
+// can see their own step text; nothing here widens what an error log or
+// CI output reveals.
+function checkInstructionForLiteralSecrets(
+  instruction: string,
+  line: number,
+  secretNames: string[],
+): void {
+  for (const name of secretNames) {
+    const value = process.env[name];
+    if (value && instruction.includes(value)) {
+      throw new Error(
+        `step at line ${line} appears to type a secret's real value directly — use a {{NAME}} placeholder instead`,
+      );
+    }
+  }
+}
+
 function parseReply(text: string): Action[] {
   let parsed: unknown;
   try {
@@ -224,6 +303,20 @@ function parseReply(text: string): Action[] {
     throw new Error(`model reply is not valid JSON: ${describeError(error)}`);
   }
   return parseActions(parsed);
+}
+
+// Parsing and the one-action-per-step requirement share the same one-retry
+// budget: a reply that parses fine but answers with zero or several actions
+// is just as recoverable as a malformed one, and gets exactly the same
+// second chance, not an extra one stacked on top.
+function parseAndValidateReply(text: string): Action[] {
+  const actions = parseReply(text);
+  if (actions.length !== 1) {
+    throw new Error(
+      `expected exactly one action from the model, got ${actions.length}`,
+    );
+  }
+  return actions;
 }
 
 function describeError(error: unknown): string {
@@ -344,12 +437,33 @@ export function accessibleName(info: RawElementInfo): string {
   return (info.textContent ?? '').trim();
 }
 
-async function collectElements(page: Page): Promise<ModelElement[]> {
+// The textContent fallback in accessibleName has no idea what a secret
+// looks like — if a page ever displays one as visible text (an echoed
+// error, for instance), it would otherwise flow straight into the model
+// request unredacted (review/2027-01-01-week4-review.md, finding M3).
+// Scrub every declared secret's current value out of every collected
+// element's text, not just ones that happened to use the textContent
+// fallback — simpler and strictly broader protection.
+function redactKnownSecrets(text: string, secretNames: string[]): string {
+  let redacted = text;
+  for (const name of secretNames) {
+    const value = process.env[name];
+    if (value) {
+      redacted = redacted.split(value).join('<redacted>');
+    }
+  }
+  return redacted;
+}
+
+async function collectElements(
+  page: Page,
+  secretNames: string[],
+): Promise<ModelElement[]> {
   const raw = await collectRawElements(page);
   return raw.map((info) => ({
     ref: info.ref,
     tag: info.tag,
     type: info.type,
-    text: accessibleName(info),
+    text: redactKnownSecrets(accessibleName(info), secretNames),
   }));
 }

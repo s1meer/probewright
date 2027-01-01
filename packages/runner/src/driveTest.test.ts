@@ -201,6 +201,44 @@ describe('driveQaTest', () => {
   );
 
   it(
+    'refuses the second call before making it, projecting from the first call and never overshooting maxTokensPerRun',
+    async () => {
+      // Each fake-adapter call reports 10 input + 5 output = 15 tokens.
+      // Capping at 20 means a second call (projected 15 + 15 = 30) must be
+      // refused before it happens, not after.
+      const tightConfig = parseQaConfig({
+        ...config,
+        budgets: {
+          maxStepsPerRun: 40,
+          maxActionsPerBatch: 8,
+          maxTokensPerRun: 20,
+        },
+      });
+      const qaFile = parseQaFile(readLoginQaFile(), {
+        knownRuleNames: new Set(['credentials-not-logged']),
+      });
+      const test = qaFile.tests[0]!;
+      const spyModel: ModelAdapter = {
+        generate: vi.fn((request: ModelRequest) => fakeModel.generate(request)),
+      };
+
+      await expect(
+        driveQaTest({
+          test,
+          frontMatter: qaFile.frontMatter,
+          config: tightConfig,
+          session,
+          model: spyModel,
+        }),
+      ).rejects.toThrow(
+        /exceeded maxTokensPerRun \(20\): the next call is projected to use 30 total, based on the last call's usage/,
+      );
+      expect(spyModel.generate).toHaveBeenCalledTimes(1);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
     'stops the run when maxModelCallsPerRun is exceeded',
     async () => {
       const tightConfig = parseQaConfig({
@@ -333,6 +371,52 @@ describe('driveQaTest', () => {
           model: fakeModel,
         }),
       ).rejects.toThrow(/maxCostUsd/);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'refuses the second call before making it, projecting cost from the first call and never overshooting maxCostUsd',
+    async () => {
+      // One fake-adapter call costs 10*0.00001 + 5*0.00001 = $0.00015.
+      // Capping at $0.0002 means a second call (projected $0.00015 * 2 =
+      // $0.0003) must be refused before it happens, not after.
+      const tightConfig = parseQaConfig({
+        ...config,
+        budgets: {
+          maxStepsPerRun: 40,
+          maxActionsPerBatch: 8,
+          maxCostUsd: 0.0002,
+        },
+        models: {
+          ...config.models,
+          planner: {
+            ...config.models.planner,
+            costPerInputTokenUsd: 0.00001,
+            costPerOutputTokenUsd: 0.00001,
+          },
+        },
+      });
+      const qaFile = parseQaFile(readLoginQaFile(), {
+        knownRuleNames: new Set(['credentials-not-logged']),
+      });
+      const test = qaFile.tests[0]!;
+      const spyModel: ModelAdapter = {
+        generate: vi.fn((request: ModelRequest) => fakeModel.generate(request)),
+      };
+
+      await expect(
+        driveQaTest({
+          test,
+          frontMatter: qaFile.frontMatter,
+          config: tightConfig,
+          session,
+          model: spyModel,
+        }),
+      ).rejects.toThrow(
+        /exceeded maxCostUsd \(0\.0002\): the next call is projected to cost \$0\.0003\d*, based on the last call's usage/,
+      );
+      expect(spyModel.generate).toHaveBeenCalledTimes(1);
     },
     TIMEOUT_MS,
   );
@@ -476,6 +560,82 @@ describe('driveQaTest', () => {
   );
 
   it(
+    'retries once when the model answers with the wrong number of actions, then succeeds',
+    async () => {
+      let calls = 0;
+      const flakyCountModel: ModelAdapter = {
+        async generate(request: ModelRequest) {
+          calls += 1;
+          if (calls === 1) {
+            return {
+              text: JSON.stringify([
+                { kind: 'navigate', url: `http://127.0.0.1:${port}/login` },
+                { kind: 'navigate', url: `http://127.0.0.1:${port}/login` },
+              ]),
+              usage: { inputTokens: 1, outputTokens: 1 },
+            };
+          }
+          return fakeModel.generate(request);
+        },
+      };
+
+      const qaFile = parseQaFile(readLoginQaFile(), {
+        knownRuleNames: new Set(['credentials-not-logged']),
+      });
+      const test = qaFile.tests[0]!;
+      const oneStepTest = { ...test, steps: test.steps.slice(0, 1) };
+
+      const result = await driveQaTest({
+        test: oneStepTest,
+        frontMatter: qaFile.frontMatter,
+        config,
+        session,
+        model: flakyCountModel,
+      });
+
+      expect(result.stepsRun).toBe(1);
+      expect(calls).toBe(2);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'fails with the wrapped retry message when the model answers with the wrong count on both attempts',
+    async () => {
+      const alwaysChattyModel: ModelAdapter = {
+        async generate() {
+          return {
+            text: JSON.stringify([
+              { kind: 'navigate', url: `http://127.0.0.1:${port}/login` },
+              { kind: 'navigate', url: `http://127.0.0.1:${port}/login` },
+            ]),
+            usage: { inputTokens: 1, outputTokens: 1 },
+          };
+        },
+      };
+
+      const qaFile = parseQaFile(readLoginQaFile(), {
+        knownRuleNames: new Set(['credentials-not-logged']),
+      });
+      const test = qaFile.tests[0]!;
+      const oneStepTest = { ...test, steps: test.steps.slice(0, 1) };
+
+      await expect(
+        driveQaTest({
+          test: oneStepTest,
+          frontMatter: qaFile.frontMatter,
+          config,
+          session,
+          model: alwaysChattyModel,
+        }),
+      ).rejects.toThrow(
+        /did not parse after one retry: expected exactly one action/,
+      );
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
     'throws a clear error when a secret fill is not a {{NAME}} placeholder',
     async () => {
       const badSecretModel: ModelAdapter = {
@@ -580,6 +740,41 @@ describe('driveQaTest', () => {
           model: secretFillModel,
         }),
       ).rejects.toThrow(/secret env var not set/);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'fails before calling the model when a step types a secret value directly, naming the step but not the secret',
+    async () => {
+      const spyModel: ModelAdapter = {
+        generate: vi.fn(),
+      };
+      const test = {
+        title: 'Literal secret in step text',
+        body: '',
+        steps: [
+          {
+            text: `1. Type the password ${testPassword} into the field`,
+            line: 7,
+            expects: [],
+            rules: [],
+          },
+        ],
+      };
+
+      await expect(
+        driveQaTest({
+          test,
+          frontMatter: { secrets: ['LOGIN_PASSWORD'] },
+          config,
+          session,
+          model: spyModel,
+        }),
+      ).rejects.toThrow(
+        "step at line 7 appears to type a secret's real value directly — use a {{NAME}} placeholder instead",
+      );
+      expect(spyModel.generate).not.toHaveBeenCalled();
     },
     TIMEOUT_MS,
   );

@@ -5,23 +5,13 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as process from 'node:process';
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from 'vitest';
-import { chromium, type Browser, type Page } from 'playwright';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseQaConfig, type Action, type QaConfig } from '@probewright/core';
 import { createServer } from '@probewright/demo-app';
 import {
   launchBrowser,
   openScopedSession,
-  runActionsOnPage,
+  type ScopedSession,
 } from './browser.js';
 import { OffScopeRequestError } from './errors.js';
 import { runBatch, type RunBatchResult } from './run.js';
@@ -53,11 +43,11 @@ function close(server: http.Server): Promise<void> {
 describe('browser adapter', () => {
   let server: http.Server;
   let port: number;
-  let browser: Browser;
   let config: QaConfig;
-  const pages: Page[] = [];
+  const sessions: ScopedSession[] = [];
   let loginSetCookieResponses = 0;
   let loginPageResponses = 0;
+  let selfRedirectHits = 0;
 
   function createTestServer(): http.Server {
     const demoServer = createServer();
@@ -67,6 +57,12 @@ describe('browser adapter', () => {
     }
     return http.createServer((req, res) => {
       const { pathname } = new URL(req.url ?? '/', 'http://127.0.0.1');
+      if (pathname === '/self-redirect-307') {
+        selfRedirectHits += 1;
+        res.writeHead(307, { Location: '/self-redirect-307' });
+        res.end();
+        return;
+      }
       if (req.method === 'GET' && pathname === '/post-redirect-form') {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         res.end(`<!doctype html>
@@ -104,10 +100,25 @@ describe('browser adapter', () => {
     });
   }
 
-  async function openPage(): Promise<Page> {
-    const page = await browser.newPage();
-    pages.push(page);
-    return page;
+  // Every test drives real actions through the real guarded path
+  // (openScopedSession), not a raw unguarded page — see the Week 4 review's
+  // finding M4: the old runActionsOnPage test helper ran actions directly
+  // on a caller-supplied page with no scope guard at all, which is exactly
+  // the class of bug this project exists to catch. Deleted, not worked
+  // around.
+  async function openSession(): Promise<ScopedSession> {
+    const session = await openScopedSession(config);
+    sessions.push(session);
+    return session;
+  }
+
+  async function runActions(
+    session: ScopedSession,
+    actions: Action[],
+  ): Promise<void> {
+    for (const action of actions) {
+      await session.runAction(action);
+    }
   }
 
   function loginActions(): Action[] {
@@ -119,14 +130,11 @@ describe('browser adapter', () => {
     ];
   }
 
-  beforeAll(async () => {
-    browser = await chromium.launch({ headless: true });
-  }, TIMEOUT_MS);
-
   beforeEach(async () => {
     vi.stubEnv('DEMO_LOGIN_PASSWORD', testPassword);
     loginSetCookieResponses = 0;
     loginPageResponses = 0;
+    selfRedirectHits = 0;
     server = createTestServer();
     port = await listen(server);
     config = parseQaConfig({
@@ -145,30 +153,25 @@ describe('browser adapter', () => {
   }, TIMEOUT_MS);
 
   afterEach(async () => {
-    while (pages.length > 0) {
-      const page = pages.pop();
-      if (page !== undefined) {
-        await page.close();
+    while (sessions.length > 0) {
+      const session = sessions.pop();
+      if (session !== undefined) {
+        await session.close();
       }
     }
     await close(server);
     vi.unstubAllEnvs();
   }, TIMEOUT_MS);
 
-  afterAll(async () => {
-    await browser.close();
-  }, TIMEOUT_MS);
-
   it(
     'navigates to /login against the live server',
     async () => {
-      const page = await openPage();
+      const session = await openSession();
+      const page = session.page;
 
-      await runActionsOnPage(
-        page,
-        [{ kind: 'navigate', url: `http://127.0.0.1:${port}/login` }],
-        config,
-      );
+      await runActions(session, [
+        { kind: 'navigate', url: `http://127.0.0.1:${port}/login` },
+      ]);
 
       expect(new URL(page.url()).pathname).toBe('/login');
       await page.locator('#login-button').waitFor({ state: 'visible' });
@@ -179,14 +182,13 @@ describe('browser adapter', () => {
   it(
     'refuses an off-scope navigate without calling page.goto',
     async () => {
-      const page = await openPage();
+      const session = await openSession();
+      const page = session.page;
 
       await expect(
-        runActionsOnPage(
-          page,
-          [{ kind: 'navigate', url: 'https://evil.example' }],
-          config,
-        ),
+        runActions(session, [
+          { kind: 'navigate', url: 'https://evil.example' },
+        ]),
       ).rejects.toThrow(/off-scope navigate/);
       expect(page.url()).toBe('about:blank');
     },
@@ -196,13 +198,12 @@ describe('browser adapter', () => {
   it(
     'allows an in-scope navigate as the companion to the off-scope check',
     async () => {
-      const page = await openPage();
+      const session = await openSession();
+      const page = session.page;
 
-      await runActionsOnPage(
-        page,
-        [{ kind: 'navigate', url: `http://127.0.0.1:${port}/login` }],
-        config,
-      );
+      await runActions(session, [
+        { kind: 'navigate', url: `http://127.0.0.1:${port}/login` },
+      ]);
 
       expect(page.url()).toBe(`http://127.0.0.1:${port}/login`);
     },
@@ -212,9 +213,10 @@ describe('browser adapter', () => {
   it(
     'logs in with click and fill and lands on /dashboard',
     async () => {
-      const page = await openPage();
+      const session = await openSession();
+      const page = session.page;
 
-      await runActionsOnPage(page, loginActions(), config);
+      await runActions(session, loginActions());
       await page.waitForURL('**/dashboard');
 
       expect(new URL(page.url()).pathname).toBe('/dashboard');
@@ -226,18 +228,15 @@ describe('browser adapter', () => {
   it(
     'logs in with press Enter instead of clicking the submit button',
     async () => {
-      const page = await openPage();
+      const session = await openSession();
+      const page = session.page;
 
-      await runActionsOnPage(
-        page,
-        [
-          { kind: 'navigate', url: `http://127.0.0.1:${port}/login` },
-          { kind: 'fill', ref: '#email', value: userEmail },
-          { kind: 'fill', ref: '#password', value: testPassword },
-          { kind: 'press', key: 'Enter' },
-        ],
-        config,
-      );
+      await runActions(session, [
+        { kind: 'navigate', url: `http://127.0.0.1:${port}/login` },
+        { kind: 'fill', ref: '#email', value: userEmail },
+        { kind: 'fill', ref: '#password', value: testPassword },
+        { kind: 'press', key: 'Enter' },
+      ]);
       await page.waitForURL('**/dashboard');
 
       expect(new URL(page.url()).pathname).toBe('/dashboard');
@@ -249,16 +248,15 @@ describe('browser adapter', () => {
   it(
     'selects an option on a page with no host navigation',
     async () => {
-      const page = await openPage();
+      const session = await openSession();
+      const page = session.page;
       await page.setContent(
         '<select id="fruit"><option value="apple">Apple</option><option value="banana">Banana</option></select>',
       );
 
-      await runActionsOnPage(
-        page,
-        [{ kind: 'select', ref: '#fruit', option: 'banana' }],
-        config,
-      );
+      await runActions(session, [
+        { kind: 'select', ref: '#fruit', option: 'banana' },
+      ]);
 
       expect(await page.inputValue('#fruit')).toBe('banana');
       expect(page.url()).toBe('about:blank');
@@ -269,24 +267,21 @@ describe('browser adapter', () => {
   it(
     'waits for text on the quote error flow',
     async () => {
-      const page = await openPage();
+      const session = await openSession();
+      const page = session.page;
 
-      await runActionsOnPage(
-        page,
-        [
-          ...loginActions(),
-          { kind: 'navigate', url: `http://127.0.0.1:${port}/quote` },
-          { kind: 'fill', ref: '#amount', value: 'abc' },
-          { kind: 'click', ref: '#calculate-button', why: 'Calculate' },
-          {
-            kind: 'wait',
-            for: 'text',
-            text: 'Enter a valid amount.',
-            timeoutMs: 5000,
-          },
-        ],
-        config,
-      );
+      await runActions(session, [
+        ...loginActions(),
+        { kind: 'navigate', url: `http://127.0.0.1:${port}/quote` },
+        { kind: 'fill', ref: '#amount', value: 'abc' },
+        { kind: 'click', ref: '#calculate-button', why: 'Calculate' },
+        {
+          kind: 'wait',
+          for: 'text',
+          text: 'Enter a valid amount.',
+          timeoutMs: 5000,
+        },
+      ]);
 
       expect(await page.textContent('#quote-error')).toBe(
         'Enter a valid amount.',
@@ -298,10 +293,10 @@ describe('browser adapter', () => {
   it(
     'rejects wait for text when text is missing',
     async () => {
-      const page = await openPage();
+      const session = await openSession();
 
       await expect(
-        runActionsOnPage(page, [{ kind: 'wait', for: 'text' }], config),
+        runActions(session, [{ kind: 'wait', for: 'text' }]),
       ).rejects.toThrow(/wait for text requires text/);
     },
     TIMEOUT_MS,
@@ -310,16 +305,13 @@ describe('browser adapter', () => {
   it(
     'waits for network idle after navigating to /login',
     async () => {
-      const page = await openPage();
+      const session = await openSession();
+      const page = session.page;
 
-      await runActionsOnPage(
-        page,
-        [
-          { kind: 'navigate', url: `http://127.0.0.1:${port}/login` },
-          { kind: 'wait', for: 'network-idle', timeoutMs: 5000 },
-        ],
-        config,
-      );
+      await runActions(session, [
+        { kind: 'navigate', url: `http://127.0.0.1:${port}/login` },
+        { kind: 'wait', for: 'network-idle', timeoutMs: 5000 },
+      ]);
 
       expect(new URL(page.url()).pathname).toBe('/login');
     },
@@ -329,20 +321,16 @@ describe('browser adapter', () => {
   it(
     'passes a text-visible assertion when the text is visible',
     async () => {
-      const page = await openPage();
-      await page.setContent('<p>Order confirmed</p>');
+      const session = await openSession();
+      await session.page.setContent('<p>Order confirmed</p>');
 
       await expect(
-        runActionsOnPage(
-          page,
-          [
-            {
-              kind: 'assert',
-              check: { kind: 'text-visible', text: 'Order confirmed' },
-            },
-          ],
-          config,
-        ),
+        runActions(session, [
+          {
+            kind: 'assert',
+            check: { kind: 'text-visible', text: 'Order confirmed' },
+          },
+        ]),
       ).resolves.toBeUndefined();
     },
     TIMEOUT_MS,
@@ -351,20 +339,16 @@ describe('browser adapter', () => {
   it(
     'fails a text-visible assertion when the text is hidden or missing',
     async () => {
-      const page = await openPage();
-      await page.setContent('<p style="display:none">Hidden text</p>');
+      const session = await openSession();
+      await session.page.setContent('<p style="display:none">Hidden text</p>');
 
       await expect(
-        runActionsOnPage(
-          page,
-          [
-            {
-              kind: 'assert',
-              check: { kind: 'text-visible', text: 'Hidden text' },
-            },
-          ],
-          config,
-        ),
+        runActions(session, [
+          {
+            kind: 'assert',
+            check: { kind: 'text-visible', text: 'Hidden text' },
+          },
+        ]),
       ).rejects.toThrow(
         'assertion failed: text not visible (missing or hidden): Hidden text',
       );
@@ -375,19 +359,16 @@ describe('browser adapter', () => {
   it(
     'passes a url-matches assertion against the full page URL',
     async () => {
-      const page = await openPage();
+      const session = await openSession();
+      const page = session.page;
 
-      await runActionsOnPage(
-        page,
-        [
-          { kind: 'navigate', url: `http://127.0.0.1:${port}/login` },
-          {
-            kind: 'assert',
-            check: { kind: 'url-matches', pattern: '/login$' },
-          },
-        ],
-        config,
-      );
+      await runActions(session, [
+        { kind: 'navigate', url: `http://127.0.0.1:${port}/login` },
+        {
+          kind: 'assert',
+          check: { kind: 'url-matches', pattern: '/login$' },
+        },
+      ]);
 
       expect(new URL(page.url()).pathname).toBe('/login');
     },
@@ -397,21 +378,17 @@ describe('browser adapter', () => {
   it(
     'fails a url-matches assertion with the URL and pattern',
     async () => {
-      const page = await openPage();
+      const session = await openSession();
       const loginUrl = `http://127.0.0.1:${port}/login`;
-      await page.goto(loginUrl);
+      await session.page.goto(loginUrl);
 
       await expect(
-        runActionsOnPage(
-          page,
-          [
-            {
-              kind: 'assert',
-              check: { kind: 'url-matches', pattern: 'dashboard$' },
-            },
-          ],
-          config,
-        ),
+        runActions(session, [
+          {
+            kind: 'assert',
+            check: { kind: 'url-matches', pattern: 'dashboard$' },
+          },
+        ]),
       ).rejects.toThrow(
         `assertion failed: url ${loginUrl} does not match /dashboard$/`,
       );
@@ -422,21 +399,17 @@ describe('browser adapter', () => {
   it(
     'fails a url-matches assertion on an invalid regex pattern',
     async () => {
-      const page = await openPage();
+      const session = await openSession();
       const loginUrl = `http://127.0.0.1:${port}/login`;
-      await page.goto(loginUrl);
+      await session.page.goto(loginUrl);
 
       await expect(
-        runActionsOnPage(
-          page,
-          [
-            {
-              kind: 'assert',
-              check: { kind: 'url-matches', pattern: '[' },
-            },
-          ],
-          config,
-        ),
+        runActions(session, [
+          {
+            kind: 'assert',
+            check: { kind: 'url-matches', pattern: '[' },
+          },
+        ]),
       ).rejects.toThrow(`assertion failed: url ${loginUrl} does not match /[/`);
     },
     TIMEOUT_MS,
@@ -445,25 +418,23 @@ describe('browser adapter', () => {
   it(
     'passes a value-equals assertion after extract',
     async () => {
-      const page = await openPage();
-      await page.setContent('<p id="greeting">Hello, alice@example.com</p>');
+      const session = await openSession();
+      await session.page.setContent(
+        '<p id="greeting">Hello, alice@example.com</p>',
+      );
 
       await expect(
-        runActionsOnPage(
-          page,
-          [
-            { kind: 'extract', ref: '#greeting', as: 'greeting' },
-            {
-              kind: 'assert',
-              check: {
-                kind: 'value-equals',
-                variable: 'greeting',
-                expected: 'Hello, alice@example.com',
-              },
+        runActions(session, [
+          { kind: 'extract', ref: '#greeting', as: 'greeting' },
+          {
+            kind: 'assert',
+            check: {
+              kind: 'value-equals',
+              variable: 'greeting',
+              expected: 'Hello, alice@example.com',
             },
-          ],
-          config,
-        ),
+          },
+        ]),
       ).resolves.toBeUndefined();
     },
     TIMEOUT_MS,
@@ -472,27 +443,25 @@ describe('browser adapter', () => {
   it(
     'fails a value-equals assertion with variable, expected, and actual',
     async () => {
-      const page = await openPage();
-      await page.setContent('<p id="greeting">Hello, alice@example.com</p>');
+      const session = await openSession();
+      await session.page.setContent(
+        '<p id="greeting">Hello, alice@example.com</p>',
+      );
 
       await expect(
-        runActionsOnPage(
-          page,
-          [
-            { kind: 'extract', ref: '#greeting', as: 'greeting' },
-            {
-              kind: 'assert',
-              check: {
-                kind: 'value-equals',
-                variable: 'greeting',
-                expected: 'Goodbye',
-              },
+        runActions(session, [
+          { kind: 'extract', ref: '#greeting', as: 'greeting' },
+          {
+            kind: 'assert',
+            check: {
+              kind: 'value-equals',
+              variable: 'greeting',
+              expected: 'Goodbye',
             },
-          ],
-          config,
-        ),
+          },
+        ]),
       ).rejects.toThrow(
-        'assertion failed: greeting expected "Goodbye" but got "Hello, alice@example.com"',
+        `assertion failed: greeting expected <redacted> but got <redacted, ${'Hello, alice@example.com'.length} chars>`,
       );
     },
     TIMEOUT_MS,
@@ -501,23 +470,19 @@ describe('browser adapter', () => {
   it(
     'fails a value-equals assertion when the variable was never extracted',
     async () => {
-      const page = await openPage();
+      const session = await openSession();
 
       await expect(
-        runActionsOnPage(
-          page,
-          [
-            {
-              kind: 'assert',
-              check: {
-                kind: 'value-equals',
-                variable: 'missing',
-                expected: 'anything',
-              },
+        runActions(session, [
+          {
+            kind: 'assert',
+            check: {
+              kind: 'value-equals',
+              variable: 'missing',
+              expected: 'anything',
             },
-          ],
-          config,
-        ),
+          },
+        ]),
       ).rejects.toThrow('assertion failed: missing was never extracted');
     },
     TIMEOUT_MS,
@@ -526,25 +491,21 @@ describe('browser adapter', () => {
   it(
     'throws for a rule assertion without interpolating its argument values',
     async () => {
-      const page = await openPage();
+      const session = await openSession();
       const secretArg = crypto.randomUUID();
       let caught: unknown;
 
       try {
-        await runActionsOnPage(
-          page,
-          [
-            {
-              kind: 'assert',
-              check: {
-                kind: 'rule',
-                rule: 'credentials-not-logged',
-                args: { password: secretArg },
-              },
+        await runActions(session, [
+          {
+            kind: 'assert',
+            check: {
+              kind: 'rule',
+              rule: 'credentials-not-logged',
+              args: { password: secretArg },
             },
-          ],
-          config,
-        );
+          },
+        ]);
       } catch (error) {
         caught = error;
       }
@@ -562,57 +523,21 @@ describe('browser adapter', () => {
   it(
     'extracts an empty string from an empty element without throwing',
     async () => {
-      const page = await openPage();
-      await page.setContent('<div id="empty"></div>');
+      const session = await openSession();
+      await session.page.setContent('<div id="empty"></div>');
 
       await expect(
-        runActionsOnPage(
-          page,
-          [
-            { kind: 'extract', ref: '#empty', as: 'empty' },
-            {
-              kind: 'assert',
-              check: {
-                kind: 'value-equals',
-                variable: 'empty',
-                expected: '',
-              },
+        runActions(session, [
+          { kind: 'extract', ref: '#empty', as: 'empty' },
+          {
+            kind: 'assert',
+            check: {
+              kind: 'value-equals',
+              variable: 'empty',
+              expected: '',
             },
-          ],
-          config,
-        ),
-      ).resolves.toBeUndefined();
-    },
-    TIMEOUT_MS,
-  );
-
-  it(
-    'extracts an empty string when textContent returns null',
-    async () => {
-      const fakePage = {
-        locator: () => ({
-          first: () => ({
-            textContent: async () => null,
-          }),
-        }),
-      } as unknown as Page;
-
-      await expect(
-        runActionsOnPage(
-          fakePage,
-          [
-            { kind: 'extract', ref: '#missing', as: 'value' },
-            {
-              kind: 'assert',
-              check: {
-                kind: 'value-equals',
-                variable: 'value',
-                expected: '',
-              },
-            },
-          ],
-          config,
-        ),
+          },
+        ]),
       ).resolves.toBeUndefined();
     },
     TIMEOUT_MS,
@@ -621,14 +546,10 @@ describe('browser adapter', () => {
   it(
     'throws a clear error for an unknown action kind',
     async () => {
-      const page = await openPage();
+      const session = await openSession();
 
       await expect(
-        runActionsOnPage(
-          page,
-          [{ kind: 'bogus' } as unknown as Action],
-          config,
-        ),
+        runActions(session, [{ kind: 'bogus' } as unknown as Action]),
       ).rejects.toThrow('unknown action kind: bogus');
     },
     TIMEOUT_MS,
@@ -637,19 +558,15 @@ describe('browser adapter', () => {
   it(
     'throws a clear error for an unknown assertion kind',
     async () => {
-      const page = await openPage();
+      const session = await openSession();
 
       await expect(
-        runActionsOnPage(
-          page,
-          [
-            {
-              kind: 'assert',
-              check: { kind: 'bogus' },
-            } as unknown as Action,
-          ],
-          config,
-        ),
+        runActions(session, [
+          {
+            kind: 'assert',
+            check: { kind: 'bogus' },
+          } as unknown as Action,
+        ]),
       ).rejects.toThrow('unknown assertion kind: bogus');
     },
     TIMEOUT_MS,
@@ -658,27 +575,23 @@ describe('browser adapter', () => {
   it(
     'treats done as a no-op and continues with later actions',
     async () => {
-      const page = await openPage();
-      await page.setContent('<p id="after-done">still ran</p>');
+      const session = await openSession();
+      await session.page.setContent('<p id="after-done">still ran</p>');
 
       await expect(
-        runActionsOnPage(
-          page,
-          [
-            { kind: 'done', verdict: 'pass', reason: 'ok' },
-            { kind: 'done', verdict: 'fail', reason: 'not acted on yet' },
-            { kind: 'extract', ref: '#after-done', as: 'after' },
-            {
-              kind: 'assert',
-              check: {
-                kind: 'value-equals',
-                variable: 'after',
-                expected: 'still ran',
-              },
+        runActions(session, [
+          { kind: 'done', verdict: 'pass', reason: 'ok' },
+          { kind: 'done', verdict: 'fail', reason: 'not acted on yet' },
+          { kind: 'extract', ref: '#after-done', as: 'after' },
+          {
+            kind: 'assert',
+            check: {
+              kind: 'value-equals',
+              variable: 'after',
+              expected: 'still ran',
             },
-          ],
-          config,
-        ),
+          },
+        ]),
       ).resolves.toBeUndefined();
     },
     TIMEOUT_MS,
@@ -1017,6 +930,41 @@ describe('browser adapter', () => {
       } finally {
         await rm(traceDir, { recursive: true, force: true });
       }
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'sends a 307 self-redirect to the same URL exactly once, then carries on instead of failing the step',
+    async () => {
+      const session = await openSession();
+
+      await expect(
+        runActions(session, [
+          {
+            kind: 'navigate',
+            url: `http://127.0.0.1:${port}/self-redirect-307`,
+          },
+        ]),
+      ).resolves.toBeUndefined();
+      expect(selfRedirectHits).toBe(1);
+
+      // Proves the session really carried on, not just "didn't throw" —
+      // a later, unrelated action on the same session still works.
+      await session.page.setContent('<p id="after">still alive</p>');
+      await expect(
+        runActions(session, [
+          { kind: 'extract', ref: '#after', as: 'after' },
+          {
+            kind: 'assert',
+            check: {
+              kind: 'value-equals',
+              variable: 'after',
+              expected: 'still alive',
+            },
+          },
+        ]),
+      ).resolves.toBeUndefined();
     },
     TIMEOUT_MS,
   );
