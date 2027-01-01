@@ -52,5 +52,6 @@ export async function runBatch(
   }
 
   const tracePath = await writeTrace(traceDir, { batch: 'accepted' });
+  await options.launchBrowser(config, actions);
   return { status: 'accepted', tracePath };
 }

@@ -89,7 +89,8 @@ describe('runBatch', () => {
     expect(await readFile(join(traceDir, 'trace.json'), 'utf8')).toBe(
       JSON.stringify({ batch: 'accepted' }, null, 2) + '\n',
     );
-    expect(launchBrowser).not.toHaveBeenCalled();
+    expect(launchBrowser).toHaveBeenCalledOnce();
+    expect(launchBrowser).toHaveBeenCalledWith(config, actions);
   });
 
   it('refuses a batch over the actions budget with index === actions.length', async () => {
@@ -125,11 +126,13 @@ describe('runBatch', () => {
 
   it('accepts an empty action list', async () => {
     const traceDir = join(baseDir, 'traces');
+    const config = makeConfig();
+    const actions: Action[] = [];
     const launchBrowser = vi.fn(async () => {});
 
     const result = await runBatch({
-      actions: [],
-      config: makeConfig(),
+      actions,
+      config,
       traceDir,
       launchBrowser,
     });
@@ -141,7 +144,8 @@ describe('runBatch', () => {
     expect(await readTrace(join(traceDir, 'trace.json'))).toEqual({
       batch: 'accepted',
     });
-    expect(launchBrowser).not.toHaveBeenCalled();
+    expect(launchBrowser).toHaveBeenCalledOnce();
+    expect(launchBrowser).toHaveBeenCalledWith(config, actions);
   });
 
   it('creates a missing nested trace directory and writes trace.json inside it', async () => {

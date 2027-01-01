@@ -7,6 +7,9 @@ export default defineConfig({
       '@probewright/core': fileURLToPath(
         new URL('../core/src/index.ts', import.meta.url),
       ),
+      '@probewright/demo-app': fileURLToPath(
+        new URL('../demo-app/src/server.ts', import.meta.url),
+      ),
     },
   },
   test: {

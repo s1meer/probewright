@@ -5,7 +5,8 @@
     "rootDir": "..",
     "outDir": "dist",
     "paths": {
-      "@probewright/core": ["../core/src/index.ts"]
+      "@probewright/core": ["../core/src/index.ts"],
+      "@probewright/demo-app": ["../demo-app/src/server.ts"]
     }
   },
   "include": ["src/**/*.ts"],
