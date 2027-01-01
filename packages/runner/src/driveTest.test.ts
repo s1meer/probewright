@@ -201,6 +201,77 @@ describe('driveQaTest', () => {
   );
 
   it(
+    'stops the run when maxModelCallsPerRun is exceeded',
+    async () => {
+      const tightConfig = parseQaConfig({
+        ...config,
+        budgets: {
+          maxStepsPerRun: 40,
+          maxActionsPerBatch: 8,
+          maxModelCallsPerRun: 1,
+        },
+      });
+      const qaFile = parseQaFile(readLoginQaFile(), {
+        knownRuleNames: new Set(['credentials-not-logged']),
+      });
+      const test = qaFile.tests[0]!;
+
+      await expect(
+        driveQaTest({
+          test,
+          frontMatter: qaFile.frontMatter,
+          config: tightConfig,
+          session,
+          model: fakeModel,
+        }),
+      ).rejects.toThrow(/maxModelCallsPerRun/);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'counts a parse-retry as a second model call against maxModelCallsPerRun',
+    async () => {
+      const tightConfig = parseQaConfig({
+        ...config,
+        budgets: {
+          maxStepsPerRun: 40,
+          maxActionsPerBatch: 8,
+          maxModelCallsPerRun: 1,
+        },
+      });
+      const qaFile = parseQaFile(readLoginQaFile(), {
+        knownRuleNames: new Set(['credentials-not-logged']),
+      });
+      const test = qaFile.tests[0]!;
+      const badThenGoodModel: ModelAdapter = {
+        generate: vi
+          .fn()
+          .mockResolvedValueOnce({
+            text: 'not json at all',
+            usage: { inputTokens: 1, outputTokens: 1 },
+          })
+          .mockResolvedValueOnce({
+            text: JSON.stringify({ kind: 'navigate', url: '/login' }),
+            usage: { inputTokens: 1, outputTokens: 1 },
+          }),
+      };
+
+      await expect(
+        driveQaTest({
+          test,
+          frontMatter: qaFile.frontMatter,
+          config: tightConfig,
+          session,
+          model: badThenGoodModel,
+        }),
+      ).rejects.toThrow(/maxModelCallsPerRun/);
+      expect(badThenGoodModel.generate).toHaveBeenCalledTimes(1);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
     'throws a clear error when maxCostUsd is set without model prices',
     async () => {
       const tightConfig = parseQaConfig({

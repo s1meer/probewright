@@ -30,6 +30,8 @@ const budgetsSchema = z.object({
   maxTokensPerRun: z.number().int().min(1).optional(),
   /** Maximum model cost in USD allowed across a single run (optional). */
   maxCostUsd: z.number().positive().optional(),
+  /** Maximum number of model.generate calls (including retries) allowed across a single run (optional). */
+  maxModelCallsPerRun: z.number().int().min(1).optional(),
 });
 
 export const qaConfigSchema = z.object({

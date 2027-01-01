@@ -68,6 +68,24 @@ describe('createAnthropicAdapter credentials', () => {
     expect(mocks.ctor).not.toHaveBeenCalled();
   });
 
+  it('throws when only ANTHROPIC_API_KEY is set — never falls back to it', () => {
+    const originalAnthropicKey = process.env.ANTHROPIC_API_KEY;
+    delete process.env.PROBEWRIGHT_MODEL_API_KEY;
+    process.env.ANTHROPIC_API_KEY = 'sk-ant-should-never-be-used';
+    try {
+      expect(() => createAnthropicAdapter(settings)).toThrow(
+        /PROBEWRIGHT_MODEL_API_KEY/,
+      );
+      expect(mocks.ctor).not.toHaveBeenCalled();
+    } finally {
+      if (originalAnthropicKey === undefined) {
+        delete process.env.ANTHROPIC_API_KEY;
+      } else {
+        process.env.ANTHROPIC_API_KEY = originalAnthropicKey;
+      }
+    }
+  });
+
   it('constructs the client with the exact apiKey and no baseURL when settings.baseUrl is unset', () => {
     process.env.PROBEWRIGHT_MODEL_API_KEY = 'test-api-key';
     createAnthropicAdapter(settings);

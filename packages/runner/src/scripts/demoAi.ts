@@ -2,10 +2,16 @@
 // @probewright/demo-app on 127.0.0.1. Not part of the automated test
 // suite (excluded from coverage in vitest.config.ts) and never run in CI
 // — CI uses the fake provider only. Requires PROBEWRIGHT_MODEL_API_KEY in
-// the environment; the script exits with a clear error if it's unset
-// rather than letting the SDK throw. The demo password is generated
-// fresh for this one run and only ever kept in this process's env — it
-// is never printed, and driveQaTest never sends it to the model.
+// the environment (never falls back to ANTHROPIC_API_KEY or any other
+// name — see anthropicAdapter.ts); the script exits with a clear error
+// if it's unset rather than letting the SDK throw. Defaults to a Haiku
+// model (cheap, fast — this is a smoke-test run, not a capability
+// benchmark); override with PROBEWRIGHT_MODEL. Hard-capped at
+// maxStepsPerRun 15 and maxModelCallsPerRun 20 so a confused model can't
+// run up an unbounded bill — driveQaTest stops with a clear error the
+// instant either cap is hit. The demo password is generated fresh for
+// this one run and only ever kept in this process's env — it is never
+// printed, and driveQaTest never sends it to the model.
 import * as process from 'node:process';
 import * as crypto from 'node:crypto';
 import { createServer } from '@probewright/demo-app';
@@ -17,7 +23,8 @@ import { openScopedSession } from '../browser.js';
 import { driveQaTest } from '../driveTest.js';
 import { createModelAdapter } from '../model/createModelAdapter.js';
 
-const MODEL_ID = 'claude-opus-5';
+const DEFAULT_MODEL_ID = 'claude-haiku-4-5-20251001';
+const MODEL_ID = process.env.PROBEWRIGHT_MODEL ?? DEFAULT_MODEL_ID;
 
 function listen(server: import('node:http').Server): Promise<number> {
   return new Promise((resolvePort, reject) => {
@@ -73,7 +80,11 @@ async function main(): Promise<void> {
   const config = parseQaConfig({
     baseUrl: `http://127.0.0.1:${port}`,
     scope: { allowedHosts: ['127.0.0.1'], authorizedBy: 's1meer' },
-    budgets: { maxStepsPerRun: 10, maxActionsPerBatch: 8 },
+    budgets: {
+      maxStepsPerRun: 15,
+      maxActionsPerBatch: 8,
+      maxModelCallsPerRun: 20,
+    },
     models: {
       planner: { provider: 'anthropic', model: MODEL_ID },
       writer: { provider: 'anthropic', model: MODEL_ID },
@@ -104,7 +115,9 @@ async function main(): Promise<void> {
       .catch(() => null);
 
     process.stdout.write('\n--- demo:ai trace summary ---\n');
+    process.stdout.write(`model:         ${MODEL_ID}\n`);
     process.stdout.write(`steps run:     ${result.stepsRun}\n`);
+    process.stdout.write(`model calls:   ${result.modelCalls}\n`);
     process.stdout.write(`input tokens:  ${result.inputTokens}\n`);
     process.stdout.write(`output tokens: ${result.outputTokens}\n`);
     process.stdout.write(`final URL:     ${finalUrl}\n`);

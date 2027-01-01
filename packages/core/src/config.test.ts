@@ -86,6 +86,30 @@ describe('parseQaConfig defaults', () => {
         budgets: { maxCostUsd: 0 } as unknown,
       }),
     ).toThrow();
+    expect(() =>
+      parseQaConfig({
+        ...base,
+        budgets: { maxModelCallsPerRun: 0 } as unknown,
+      }),
+    ).toThrow();
+  });
+
+  it('parses budgets with the optional maxModelCallsPerRun field, and omits it when absent', () => {
+    const withCap = parseQaConfig({
+      ...base,
+      budgets: {
+        maxStepsPerRun: 15,
+        maxActionsPerBatch: 5,
+        maxModelCallsPerRun: 20,
+      },
+    });
+    expect(withCap.budgets.maxModelCallsPerRun).toBe(20);
+
+    const withoutCap = parseQaConfig({
+      ...base,
+      budgets: { maxStepsPerRun: 10, maxActionsPerBatch: 5 },
+    });
+    expect(withoutCap.budgets.maxModelCallsPerRun).toBeUndefined();
   });
 
   it('parses model price fields when present, and omits them when absent', () => {

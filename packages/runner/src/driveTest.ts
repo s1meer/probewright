@@ -26,6 +26,7 @@ export interface DriveTestOptions {
 
 export interface DriveTestResult {
   stepsRun: number;
+  modelCalls: number;
   inputTokens: number;
   outputTokens: number;
   costUsd: number;
@@ -49,6 +50,7 @@ export async function driveQaTest(
   const secretNames = extractStringArray(frontMatter, 'secrets');
   const state: DriveTestResult = {
     stepsRun: 0,
+    modelCalls: 0,
     inputTokens: 0,
     outputTokens: 0,
     costUsd: 0,
@@ -143,6 +145,7 @@ async function callModel(
   retry: { previousReply: string; parseError: string } | undefined,
   ctx: StepContext,
 ): Promise<string> {
+  checkModelCallBudget(ctx);
   const elements = await collectElements(ctx.session.page);
   const request: ModelRequest = {
     instruction,
@@ -154,10 +157,21 @@ async function callModel(
     ...(retry ? { retry } : {}),
   };
   const reply = await ctx.model.generate(request);
+  ctx.state.modelCalls += 1;
   ctx.state.inputTokens += reply.usage.inputTokens;
   ctx.state.outputTokens += reply.usage.outputTokens;
   checkTokenAndCostBudget(ctx);
   return reply.text;
+}
+
+function checkModelCallBudget(ctx: StepContext): void {
+  const { maxModelCallsPerRun } = ctx.config.budgets;
+  if (
+    maxModelCallsPerRun !== undefined &&
+    ctx.state.modelCalls >= maxModelCallsPerRun
+  ) {
+    throw new Error(`exceeded maxModelCallsPerRun (${maxModelCallsPerRun})`);
+  }
 }
 
 function checkTokenAndCostBudget(ctx: StepContext): void {
