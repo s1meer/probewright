@@ -267,17 +267,89 @@ a batch with an off-scope navigate is refused with the exact
 Playwright browser adapter"), pushed to `s1meer/probewright`. CI green
 on `main` at that commit before tagging.
 
-Open items carried forward:
+Open items carried forward (from Week 3 proper):
 
 - `config.budgets.maxStepsPerRun` — see above, deferred until a
   multi-batch run loop exists.
-- The Round 3 reviewer's non-blocking note: the policy only checks
-  explicit `navigate` actions, not off-host redirects or
-  `click`-triggered navigation. Future hardening, not a current gap.
 - Everything else from Weeks 1–2's open items list still applies
   unchanged (unvalidated `frontMatter`, the three minor demo-app notes,
   fence indentation, the Reviewer's local `opencode.json` override) —
   none of it was touched this week.
+
+## Pre-Week-4 fix (2027-01-01): closed the off-scope navigation gap
+
+The Round 3 reviewer's non-blocking note — "the policy only checks
+explicit `navigate` actions, not off-host redirects or
+`click`-triggered navigation" — is now closed, not just noted.
+`packages/runner/src/browser.ts`'s `installScopeGuard` enforces
+`scope.allowedHosts` at the browser/network level, not just against
+declared actions:
+
+- A context-level `route('**/*')` handler checks every request's own
+  host first (catches direct off-scope link clicks, popups, and
+  iframe `src`).
+- For GET/HEAD requests (navigation or subresource), it peeks one
+  redirect hop via `route.fetch({maxRedirects:0})` before letting the
+  browser follow it, aborting if the `Location` target is off-scope —
+  **verified independently** (not just asserted) that this actually
+  prevents the network attempt: a blocked case produces
+  `net::ERR_BLOCKED_BY_CLIENT`, never `net::ERR_NAME_NOT_RESOLVED` (no
+  real DNS lookup for the off-scope host occurs). A peek that itself
+  throws fails closed (abort), not open.
+- POST/PUT/etc. still have their own URL checked/aborted, but their
+  redirect target is **not** peeked — avoids duplicating a body-bearing
+  request's side effects (e.g. submitting a login form twice).
+  Documented, tested residual gap, not fixed this round.
+- `page`/popup `framenavigated` and `context.on('request')` listeners
+  add defense-in-depth, covering (without fully preventing) a
+  multi-hop chain whose second-or-later hop goes off-scope.
+- A new `OffScopeRequestError` (in `packages/runner/src/errors.ts`,
+  imported by both `browser.ts` and `run.ts` — `run.ts` imports no
+  value from `browser.ts`) lets `run.ts` rewrite a stale
+  `{batch:'accepted'}` trace to `{batch:'refused', index:-1, reason}`
+  when it propagates from `launchBrowser`, matching the existing
+  navigate-refusal trace shape.
+- `packages/demo-app` gained four 127.0.0.1-only test routes
+  (`/nav-link`, `/nav-popup`, `/nav-iframe`, `/redirect-off-scope`),
+  each with exactly one off-scope element, kept on separate pages so
+  the four scenarios don't contaminate each other.
+
+This went through two rounds of Reviewer-found gaps before merging —
+both real, not nitpicks:
+
+1. First attempt used `context.on('request')` alone to catch redirect
+   targets; the Orchestrator found via an independent repro script
+   that this did **not** prevent the actual network attempt (DNS
+   resolution was observed before the violation was even reported).
+   Sent back as the exact fix per `AGENTS.md`.
+2. Second attempt (peek-then-continue) still fell open on a thrown
+   peek, and only covered navigation requests, missing
+   non-navigation/subresource redirects entirely. Also sent back as
+   the exact fix, also independently verified before resending.
+
+Reviewer verdict on the third and final pass:
+**merge** (`review/2027-01-01-reviewer-5.md`, local-only). One
+non-blocking note carried forward: a malformed `Location` header on a
+peeked response could cause that single request to hang until timeout
+rather than error cleanly (pre-existing pattern, fails safe — nothing
+reaches the off-scope host — just not cleanly). Future hardening, not
+a gap that lets anything through.
+
+Full regression check required by the task: the existing 8-action
+login test and all `launchBrowser`-direct tests pass **unmodified**,
+confirmed by the Orchestrator running the full suite fresh on `main`
+itself (not just the branch) with `dist/` removed first, twice, no
+flakiness. CI green on `main` at `35141a2`.
+
+Tests: `@probewright/runner` now 53 (was 40, +13: `errors.test.ts` ×1,
+`run.test.ts` +3, `scopeGuard.test.ts` ×4, plus existing
+`browser.test.ts` extensions), 100% coverage on all four metrics
+including the two new files. Core and demo-app test counts unchanged
+(189, 38 — demo-app +2 for the two new route smoke tests, still no
+coverage gate).
+
+No new tag for this fix — it rolls into `v0.0.4` with Week 4, per
+instruction.
 
 Next: Week 4 — models. "Done when": `login.qa.md` passes against the
 demo app with one cloud model and one Ollama model. No per-day items
