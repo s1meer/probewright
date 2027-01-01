@@ -143,6 +143,9 @@ async function main(): Promise<void> {
     process.stdout.write(
       `result:        ${finalUrl.includes('/dashboard') ? 'PASS' : 'FAIL (did not reach /dashboard)'}\n`,
     );
+    for (const warning of result.warnings) {
+      process.stdout.write(`warning:       ${warning}\n`);
+    }
     process.stdout.write('-----------------------------\n');
   } finally {
     await session.close();

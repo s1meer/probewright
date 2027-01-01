@@ -170,6 +170,11 @@ interface ScopeGuard {
   // "Target closed" rejection.
   ready: Promise<void>;
   violation: Promise<never>;
+  // Non-fatal findings recorded during the session — currently just the
+  // same-URL 307/308 case below. Same array reference throughout the
+  // session's life, so callers can read it at any point, including after
+  // the session has closed.
+  warnings: string[];
 }
 
 function installScopeGuard(
@@ -181,6 +186,7 @@ function installScopeGuard(
     reject = rej;
   });
   let reported = false;
+  const warnings: string[] = [];
 
   function isHttpUrl(raw: string): URL | undefined {
     try {
@@ -287,6 +293,9 @@ function installScopeGuard(
           target !== undefined &&
           target.toString() === requestUrl.toString()
         ) {
+          warnings.push(
+            `server redirected ${request.method()} ${requestUrl.toString()} to itself; request sent once, response replaced`,
+          );
           await route.fulfill({ status: 200, body: '' });
           return;
         }
@@ -299,11 +308,12 @@ function installScopeGuard(
     }
   });
 
-  return { ready: routeRegistered.then(() => {}), violation };
+  return { ready: routeRegistered.then(() => {}), violation, warnings };
 }
 
 export interface ScopedSession {
   readonly page: Page;
+  readonly warnings: readonly string[];
   runAction(action: Action): Promise<void>;
   close(): Promise<void>;
 }
@@ -319,7 +329,7 @@ export async function openScopedSession(
   const browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ serviceWorkers: 'block' });
   const page = await context.newPage();
-  const { ready, violation } = installScopeGuard(context, config);
+  const { ready, violation, warnings } = installScopeGuard(context, config);
   violation.catch(() => {
     // Ensure `violation` always has a handler attached immediately, even
     // if no action is ever run on this session (e.g. an empty batch) —
@@ -337,6 +347,7 @@ export async function openScopedSession(
   const extracted = new Map<string, string>();
   return {
     page,
+    warnings,
     async runAction(action) {
       const actionPromise = runOneAction(page, action, config, extracted);
       actionPromise.catch(() => {
@@ -361,4 +372,5 @@ export const launchBrowser: LaunchBrowser = async (config, actions) => {
   } finally {
     await session.close();
   }
+  return { warnings: [...session.warnings] };
 };

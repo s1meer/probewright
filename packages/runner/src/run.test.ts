@@ -44,7 +44,7 @@ describe('runBatch', () => {
       { kind: 'click', ref: 'b1', why: 'Continue' },
       { kind: 'navigate', url: 'https://evil.example' },
     ];
-    const launchBrowser = vi.fn(async () => {});
+    const launchBrowser = vi.fn(async () => ({ warnings: [] }));
 
     const result = await runBatch({
       actions,
@@ -74,7 +74,7 @@ describe('runBatch', () => {
       { kind: 'navigate', url: 'https://app.example.com/login' },
       { kind: 'fill', ref: 'email', value: 'alice@example.com' },
     ];
-    const launchBrowser = vi.fn(async () => {});
+    const launchBrowser = vi.fn(async () => ({ warnings: [] }));
 
     const result = await runBatch({
       actions,
@@ -102,7 +102,7 @@ describe('runBatch', () => {
       { kind: 'click', ref: 'b2', why: 'Two' },
       { kind: 'click', ref: 'b3', why: 'Three' },
     ];
-    const launchBrowser = vi.fn(async () => {});
+    const launchBrowser = vi.fn(async () => ({ warnings: [] }));
 
     const result = await runBatch({
       actions,
@@ -129,7 +129,7 @@ describe('runBatch', () => {
     const traceDir = join(baseDir, 'traces');
     const config = makeConfig();
     const actions: Action[] = [];
-    const launchBrowser = vi.fn(async () => {});
+    const launchBrowser = vi.fn(async () => ({ warnings: [] }));
 
     const result = await runBatch({
       actions,
@@ -151,7 +151,7 @@ describe('runBatch', () => {
 
   it('creates a missing nested trace directory and writes trace.json inside it', async () => {
     const traceDir = join(baseDir, 'not', 'yet', 'created', 'traces');
-    const launchBrowser = vi.fn(async () => {});
+    const launchBrowser = vi.fn(async () => ({ warnings: [] }));
 
     const result = await runBatch({
       actions: [],
@@ -168,7 +168,7 @@ describe('runBatch', () => {
 
   it('fails closed when the gate throws an Error', async () => {
     const traceDir = join(baseDir, 'traces');
-    const launchBrowser = vi.fn(async () => {});
+    const launchBrowser = vi.fn(async () => ({ warnings: [] }));
     const actions = null as unknown as Action[];
 
     const result = await runBatch({
@@ -194,7 +194,7 @@ describe('runBatch', () => {
 
   it('fails closed when the gate throws a non-Error value', async () => {
     const traceDir = join(baseDir, 'traces');
-    const launchBrowser = vi.fn(async () => {});
+    const launchBrowser = vi.fn(async () => ({ warnings: [] }));
     const actions = {} as Action[];
     Object.defineProperty(actions, 'length', {
       get() {
@@ -226,7 +226,7 @@ describe('runBatch', () => {
   it('rejects without launching when the trace cannot be written', async () => {
     const traceDir = join(baseDir, 'not-a-directory');
     await writeFile(traceDir, 'occupied');
-    const launchBrowser = vi.fn(async () => {});
+    const launchBrowser = vi.fn(async () => ({ warnings: [] }));
 
     await expect(
       runBatch({

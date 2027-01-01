@@ -6,7 +6,7 @@ import { writeTrace } from './trace.js';
 export type LaunchBrowser = (
   config: QaConfig,
   actions: Action[],
-) => Promise<void>;
+) => Promise<{ warnings: string[] }>;
 
 export interface RunBatchOptions {
   actions: Action[];
@@ -17,7 +17,7 @@ export interface RunBatchOptions {
 
 export type RunBatchResult =
   | { status: 'refused'; index: number; reason: string; tracePath: string }
-  | { status: 'accepted'; tracePath: string };
+  | { status: 'accepted'; tracePath: string; warnings?: string[] };
 
 export async function runBatch(
   options: RunBatchOptions,
@@ -53,8 +53,9 @@ export async function runBatch(
   }
 
   const tracePath = await writeTrace(traceDir, { batch: 'accepted' });
+  let warnings: string[] = [];
   try {
-    await options.launchBrowser(config, actions);
+    ({ warnings } = await options.launchBrowser(config, actions));
   } catch (error) {
     if (error instanceof OffScopeRequestError) {
       try {
@@ -69,6 +70,12 @@ export async function runBatch(
       }
     }
     throw error;
+  }
+  if (warnings.length > 0) {
+    // Rewrite rather than append — writeTrace always replaces the whole
+    // file, same as the refused-path rewrite above.
+    await writeTrace(traceDir, { batch: 'accepted', warnings });
+    return { status: 'accepted', tracePath, warnings };
   }
   return { status: 'accepted', tracePath };
 }

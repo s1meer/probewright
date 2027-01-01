@@ -31,6 +31,7 @@ export interface DriveTestResult {
   inputTokens: number;
   outputTokens: number;
   costUsd: number;
+  warnings: string[];
 }
 
 // Drives a QaTest's steps through the model, one at a time: resolve
@@ -55,6 +56,7 @@ export async function driveQaTest(
     inputTokens: 0,
     outputTokens: 0,
     costUsd: 0,
+    warnings: [],
   };
   // Persists across steps (unlike the per-step StepContext) so the next
   // step's first call can still be projected from the last step's last
@@ -79,6 +81,7 @@ export async function driveQaTest(
     state.stepsRun += 1;
   }
 
+  state.warnings = [...session.warnings];
   return state;
 }
 

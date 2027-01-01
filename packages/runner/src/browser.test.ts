@@ -970,11 +970,86 @@ describe('browser adapter', () => {
   );
 
   it(
+    'records a warning on the session when a same-URL 307/308 is neutralized',
+    async () => {
+      const session = await openSession();
+      await runActions(session, [
+        { kind: 'navigate', url: `http://127.0.0.1:${port}/self-redirect-307` },
+      ]);
+
+      expect(session.warnings).toEqual([
+        `server redirected GET http://127.0.0.1:${port}/self-redirect-307 to itself; request sent once, response replaced`,
+      ]);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'never silently passes an assert against the neutralized response — the page is genuinely empty',
+    async () => {
+      const session = await openSession();
+      await runActions(session, [
+        { kind: 'navigate', url: `http://127.0.0.1:${port}/self-redirect-307` },
+      ]);
+
+      await expect(
+        runActions(session, [
+          {
+            kind: 'assert',
+            check: { kind: 'text-visible', text: 'anything' },
+          },
+        ]),
+      ).rejects.toThrow(
+        'assertion failed: text not visible (missing or hidden): anything',
+      );
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'records the same-URL redirect warning in trace.json and the run summary',
+    async () => {
+      const traceDir = await mkdtemp(
+        join(tmpdir(), 'probewright-redirect-warning-'),
+      );
+      try {
+        const result = await runBatch({
+          actions: [
+            {
+              kind: 'navigate',
+              url: `http://127.0.0.1:${port}/self-redirect-307`,
+            },
+          ],
+          config,
+          traceDir,
+          launchBrowser,
+        });
+
+        const expectedWarning = `server redirected GET http://127.0.0.1:${port}/self-redirect-307 to itself; request sent once, response replaced`;
+
+        expect(result.status).toBe('accepted');
+        if (result.status === 'accepted') {
+          expect(result.warnings).toEqual([expectedWarning]);
+        }
+
+        const traceText = await readFile(result.tracePath, 'utf8');
+        expect(JSON.parse(traceText)).toEqual({
+          batch: 'accepted',
+          warnings: [expectedWarning],
+        });
+      } finally {
+        await rm(traceDir, { recursive: true, force: true });
+      }
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
     'launches Chromium, runs the live login flow, and closes it',
     async () => {
-      await expect(
-        launchBrowser(config, loginActions()),
-      ).resolves.toBeUndefined();
+      await expect(launchBrowser(config, loginActions())).resolves.toEqual({
+        warnings: [],
+      });
     },
     TIMEOUT_MS,
   );

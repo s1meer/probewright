@@ -812,6 +812,62 @@ describe('driveQaTest', () => {
     },
     TIMEOUT_MS,
   );
+
+  it(
+    'records a same-URL redirect warning in the run summary',
+    async () => {
+      const redirectServer = http.createServer((_req, res) => {
+        res.writeHead(307, { Location: '/self-redirect-307' });
+        res.end();
+      });
+      const redirectPort = await listen(redirectServer);
+      const redirectConfig = parseQaConfig({
+        ...config,
+        baseUrl: `http://127.0.0.1:${redirectPort}`,
+      });
+      const redirectSession = await openScopedSession(redirectConfig);
+      const doneModel: ModelAdapter = {
+        async generate() {
+          return {
+            text: JSON.stringify({
+              kind: 'done',
+              verdict: 'pass',
+              reason: 'ok',
+            }),
+            usage: { inputTokens: 1, outputTokens: 1 },
+          };
+        },
+      };
+
+      try {
+        await redirectSession.runAction({
+          kind: 'navigate',
+          url: `http://127.0.0.1:${redirectPort}/self-redirect-307`,
+        });
+
+        const test = {
+          title: 'No-op',
+          body: '',
+          steps: [{ text: '1. Do nothing', line: 1, expects: [], rules: [] }],
+        };
+        const result = await driveQaTest({
+          test,
+          frontMatter: {},
+          config: redirectConfig,
+          session: redirectSession,
+          model: doneModel,
+        });
+
+        expect(result.warnings).toEqual([
+          `server redirected GET http://127.0.0.1:${redirectPort}/self-redirect-307 to itself; request sent once, response replaced`,
+        ]);
+      } finally {
+        await redirectSession.close();
+        await close(redirectServer);
+      }
+    },
+    TIMEOUT_MS,
+  );
 });
 
 describe('accessibleName', () => {
