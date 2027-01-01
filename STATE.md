@@ -243,14 +243,45 @@ with `dist/` removed; CI green on `main` at `eb44ab9` on the first run
 Tests: `@probewright/runner` now 40 (was 26, +14), 100% coverage on all
 four metrics; core and demo-app unchanged (189, 36).
 
-Next: Week 3, Round 5 (buffer) — since the week's "done when" is
-already met, this round is hardening only: confirm coverage/lint/
-format are still clean, decide on the lingering
-`config.budgets.maxStepsPerRun` open item (likely still deferred —
-it's a cap across a multi-batch _run_, and nothing in the runner spans
-multiple batches yet; that orchestration loop is a later week's
-feature, not this week's), update `STATE.md`/`JOURNAL.md`, then tag
-`v0.0.3` once CI is confirmed green on `main`.
+Week 3, Round 5 (buffer, 2027-01-01) landed: no new features.
+Re-verified the full local gate suite on `main` itself (not just a
+branch) with `dist/` removed first and a fresh `pnpm install` —
+`pnpm -r typecheck`, `pnpm -r lint`, `pnpm format:check`,
+`pnpm test:coverage` (core 189/100%, demo-app 36/~91%, runner
+40/100%), and `pnpm -r build` all clean; real Chromium ran the full
+`browser.test.ts` suite on this machine too, not just in CI.
+`config.budgets.maxStepsPerRun` stays deferred, unused outside the
+zod schema — it caps steps across a multi-batch _run_, and nothing in
+the runner spans multiple batches yet (that's the AI-planner
+orchestration loop, a later week's feature). Updated `PLAN.md`'s
+Week 3 table and `JOURNAL.md` with the week's five rounds.
+
+**Week 3 "done when" (`PLAN.md`) — both conditions met, confirmed
+against `main`:** proven in Round 4 through the real `runBatch` + real
+`launchBrowser` pipeline (not mocks) and re-confirmed here: the
+8-action login list resolves `accepted` against the live demo app, and
+a batch with an off-scope navigate is refused with the exact
+`checkBatch` reason written to `trace.json`.
+
+**`v0.0.3` tagged** on `57bff6a` (annotated, message "Week 3: the
+Playwright browser adapter"), pushed to `s1meer/probewright`. CI green
+on `main` at that commit before tagging.
+
+Open items carried forward:
+
+- `config.budgets.maxStepsPerRun` — see above, deferred until a
+  multi-batch run loop exists.
+- The Round 3 reviewer's non-blocking note: the policy only checks
+  explicit `navigate` actions, not off-host redirects or
+  `click`-triggered navigation. Future hardening, not a current gap.
+- Everything else from Weeks 1–2's open items list still applies
+  unchanged (unvalidated `frontMatter`, the three minor demo-app notes,
+  fence indentation, the Reviewer's local `opencode.json` override) —
+  none of it was touched this week.
+
+Next: Week 4 — models. "Done when": `login.qa.md` passes against the
+demo app with one cloud model and one Ollama model. No per-day items
+chosen yet.
 
 See `PLAN.md` for the full 10-week schedule, `AGENTS.md` for the team
 setup, and `JOURNAL.md` for day-by-day detail.
