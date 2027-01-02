@@ -8,11 +8,15 @@ import { redactKnownSecrets } from './textHelpers.js';
 // - rule: lines run deterministic code only — RULE_REGISTRY below, no
 //   model anywhere in the pass/fail path.
 // - Expect: lines map to one of a small set of deterministic checks
-//   (title-equals, text-visible, url-matches, value-equals,
-//   element-count) via plain pattern matching on the line's own text —
-//   no model call to do the mapping either, in this round. The check
-//   itself always runs in code against the DOM; there is no "the model
-//   judged this visible" path.
+//   (title-equals, text-visible, text-hidden, url-matches,
+//   value-equals, element-count) via plain pattern matching on the
+//   line's own text — no model call to do the mapping either, in this
+//   round. The check itself always runs in code against the DOM; there
+//   is no "the model judged this visible" path. Negation/hedged
+//   phrasing ("is not visible", "no longer shows", "should not
+//   contain", "hidden", "absent") maps to text-hidden (the negated
+//   check) when there's a quoted literal to anchor it, and otherwise
+//   stays UNVERIFIED — never to the positive text-visible check.
 // - An Expect: line (or a rule: name) that doesn't map to a registered
 //   deterministic check stays UNVERIFIED with a reason. Never guessed
 //   as PASS.
@@ -32,6 +36,7 @@ export interface CheckRecord {
 export type DeterministicCheck =
   | { kind: 'title-equals'; expected: string }
   | { kind: 'text-visible'; text: string }
+  | { kind: 'text-hidden'; text: string }
   | { kind: 'url-matches'; pattern: string }
   | { kind: 'value-equals'; variable: string; expected: string }
   | { kind: 'element-count'; text: string; count: number };
@@ -43,6 +48,15 @@ export type DeterministicOutcome =
 
 const TEXT_VISIBLE_VERB_PATTERN =
   /\b(shows?|displays?|contains?|says?|is visible|are visible)\b/i;
+
+// Negation/hedged phrasing (Week 5 Round 5a follow-up) — checked before
+// the positive text-visible fallback below, and always returns (a
+// negated check, or undefined) rather than falling through, so none of
+// this can ever land on the positive check instead: "no longer shows"
+// contains "shows", and would otherwise match TEXT_VISIBLE_VERB_PATTERN
+// with the opposite of the intended meaning.
+const NEGATION_CUE_PATTERN =
+  /\b(?:is not|isn't|are not|aren't|no longer (?:shows?|displays?|contains?)|should(?:n't| not) contain|does(?:n't| not) contain|hidden|absent)\b/i;
 
 // Ordered most-specific first — each returns as soon as it matches, so
 // e.g. a title/url/count/equals line never also falls through to the
@@ -81,6 +95,16 @@ export function mapExpectToCheck(text: string): DeterministicCheck | undefined {
   }
 
   const quoted = /"([^"]+)"/.exec(trimmed);
+
+  if (NEGATION_CUE_PATTERN.test(trimmed)) {
+    // A negation cue with no quoted literal to anchor it ("the error
+    // banner is hidden") can't be checked deterministically — what's
+    // "the error banner" in DOM terms? — so it stays UNVERIFIED rather
+    // than guessing. It never falls through to the code below, which
+    // is what would otherwise risk the positive check.
+    return quoted ? { kind: 'text-hidden', text: quoted[1]! } : undefined;
+  }
+
   if (quoted && TEXT_VISIBLE_VERB_PATTERN.test(trimmed)) {
     return { kind: 'text-visible', text: quoted[1]! };
   }
@@ -122,6 +146,25 @@ export async function executeDeterministicCheck(
           ctx.secretNames,
         ),
         actual: 'not visible (missing or hidden)',
+      };
+    }
+    case 'text-hidden': {
+      const visible = await ctx.page
+        .getByText(check.text, { exact: false })
+        .first()
+        .isVisible()
+        .catch(() => false);
+      if (!visible) return { status: 'PASS' };
+      return {
+        status: 'FAIL',
+        expected: redactKnownSecrets(
+          `text hidden/absent: ${check.text}`,
+          ctx.secretNames,
+        ),
+        actual: redactKnownSecrets(
+          `still visible: ${check.text}`,
+          ctx.secretNames,
+        ),
       };
     }
     case 'url-matches': {

@@ -65,6 +65,45 @@ describe('mapExpectToCheck', () => {
       mapExpectToCheck('the welcome banner shows the signed-in email'),
     ).toBeUndefined();
   });
+
+  describe('negation/hedged phrasing (Week 5 Round 5a follow-up)', () => {
+    it('"is not visible" maps to text-hidden, never text-visible', () => {
+      expect(
+        mapExpectToCheck('the error message "Invalid password" is not visible'),
+      ).toEqual({ kind: 'text-hidden', text: 'Invalid password' });
+    });
+
+    it('"no longer shows" maps to text-hidden, never text-visible', () => {
+      // Contains the positive verb "shows" as a substring — the exact
+      // case that would wrongly match TEXT_VISIBLE_VERB_PATTERN if
+      // negation weren't checked first.
+      expect(
+        mapExpectToCheck('the banner no longer shows "Invalid password"'),
+      ).toEqual({ kind: 'text-hidden', text: 'Invalid password' });
+    });
+
+    it('"should not contain" maps to text-hidden, never text-visible', () => {
+      expect(
+        mapExpectToCheck('the page should not contain "Invalid password"'),
+      ).toEqual({ kind: 'text-hidden', text: 'Invalid password' });
+    });
+
+    it('"hidden" maps to text-hidden when quoted, else stays UNVERIFIED', () => {
+      expect(mapExpectToCheck('"Invalid password" is hidden')).toEqual({
+        kind: 'text-hidden',
+        text: 'Invalid password',
+      });
+      expect(mapExpectToCheck('the error banner is hidden')).toBeUndefined();
+    });
+
+    it('"absent" maps to text-hidden when quoted, else stays UNVERIFIED', () => {
+      expect(mapExpectToCheck('"Invalid password" is absent')).toEqual({
+        kind: 'text-hidden',
+        text: 'Invalid password',
+      });
+      expect(mapExpectToCheck('the error banner is absent')).toBeUndefined();
+    });
+  });
 });
 
 describe('executeDeterministicCheck / runExpect / runRule', () => {
@@ -236,6 +275,54 @@ describe('executeDeterministicCheck / runExpect / runRule', () => {
         status: 'FAIL',
         expected: '2 matching "apple"',
         actual: '3 matching "apple"',
+      });
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'text-hidden passes when the text is genuinely absent, fails when it is still visible',
+    async () => {
+      await page.setContent('<p>all clear</p>');
+      expect(
+        await executeDeterministicCheck(
+          { kind: 'text-hidden', text: 'Invalid password' },
+          ctx(),
+        ),
+      ).toEqual({ status: 'PASS' });
+
+      await page.setContent('<p>Invalid password</p>');
+      expect(
+        await executeDeterministicCheck(
+          { kind: 'text-hidden', text: 'Invalid password' },
+          ctx(),
+        ),
+      ).toEqual({
+        status: 'FAIL',
+        expected: 'text hidden/absent: Invalid password',
+        actual: 'still visible: Invalid password',
+      });
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'runExpect end to end: "no longer shows" is checked as hidden, not visible',
+    async () => {
+      await page.setContent('<p>all clear</p>');
+      const record = await runExpect(
+        {
+          text: 'the banner no longer shows "Invalid password"',
+          line: 4,
+        },
+        {},
+        ctx(),
+      );
+      expect(record).toEqual({
+        kind: 'expect',
+        line: 4,
+        sourceText: 'the banner no longer shows "Invalid password"',
+        status: 'PASS',
       });
     },
     TIMEOUT_MS,
