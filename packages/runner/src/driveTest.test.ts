@@ -15,6 +15,7 @@ import {
 import { parseQaConfig, parseQaFile, type QaConfig } from '@probewright/core';
 import { createServer } from '@probewright/demo-app';
 import { openScopedSession, type ScopedSession } from './browser.js';
+import { OffScopeRequestError } from './errors.js';
 import { accessibleName, driveQaTest, getPartialUsage } from './driveTest.js';
 import { createModelAdapter } from './model/createModelAdapter.js';
 import type { ModelAdapter, ModelRequest } from './model/types.js';
@@ -1032,6 +1033,63 @@ describe('driveQaTest', () => {
           model: fakeModel,
         }),
       ).rejects.toThrow("clicked the wrong element or anchor didn't scroll");
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'integration: a target="_blank" nav anchor fails the step with the new-tab message, not a scope violation (Week 5 Round 3d)',
+    async () => {
+      const test = {
+        title: 'nav anchors: new tab click',
+        body: '',
+        steps: [
+          {
+            text: '1. Navigate to /nav-anchors',
+            line: 1,
+            expects: [],
+            rules: [],
+          },
+          {
+            text: '2. Click the New tab nav link',
+            line: 2,
+            expects: [],
+            rules: [],
+          },
+        ],
+      };
+
+      let caught: unknown;
+      try {
+        await driveQaTest({
+          test,
+          frontMatter: {},
+          config,
+          session,
+          model: fakeModel,
+        });
+      } catch (error) {
+        caught = error;
+      }
+
+      expect(caught).toBeInstanceOf(Error);
+      expect(caught).not.toBeInstanceOf(OffScopeRequestError);
+      expect((caught as Error).message).toBe(
+        'link opened a new tab (target=_blank): #newtab',
+      );
+
+      // The new tab's own URL (the same host, #newtab) still passed the
+      // scope guard rather than being skipped by closing it — no
+      // violation fired, and the session is still healthy afterward:
+      // a later, unrelated action on it still works.
+      expect(session.warnings).toEqual([]);
+      await session.page.setContent('<p id="still-alive">ok</p>');
+      await expect(
+        session.runAction({
+          kind: 'assert',
+          check: { kind: 'text-visible', text: 'ok' },
+        }),
+      ).resolves.toBeUndefined();
     },
     TIMEOUT_MS,
   );

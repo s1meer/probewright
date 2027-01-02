@@ -368,6 +368,13 @@ describe('demo app server', () => {
     expect(res.body).not.toMatch(/<a[^>]*\bid=/);
   });
 
+  it('includes an id-less target="_blank" anchor on /nav-anchors (Week 5 Round 3d)', async () => {
+    const res = await request(port, 'GET', '/nav-anchors');
+    expect(res.body).toContain(
+      '<a href="#newtab" target="_blank" rel="noopener">New tab link</a>',
+    );
+  });
+
   it('redirects /redirect-off-scope off-scope with a 302', async () => {
     const res = await request(port, 'GET', '/redirect-off-scope');
     expect(res.status).toBe(302);
