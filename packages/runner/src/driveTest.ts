@@ -583,7 +583,12 @@ export function accessibleName(info: RawElementInfo): string {
   return (info.textContent ?? '').trim();
 }
 
-async function collectElements(
+// Exported for reuse by the zero-LLM autonomous explorer
+// (packages/runner/src/agent/explorer.ts), which needs the same
+// role-based element collection this model-driven pipeline uses —
+// not a second, separately-maintained selector/accessible-name
+// implementation.
+export async function collectElements(
   page: Page,
   secretNames: string[],
 ): Promise<ModelElement[]> {

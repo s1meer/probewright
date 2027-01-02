@@ -300,6 +300,12 @@ export interface SubresourceHit {
   count: number;
 }
 
+export interface RequestEndpoint {
+  method: string;
+  url: string;
+  resourceType: string;
+}
+
 // Sorted by host for a deterministic trace.json across runs.
 function subresourceHitsToArray(
   hits: ReadonlyMap<string, number>,
@@ -328,6 +334,10 @@ interface ScopeGuard {
   // stands out immediately (Week 5 Round 3a). Same Map reference
   // throughout the session's life, like warnings above.
   subresourceHits: Map<string, number>;
+  // Every in-scope request this session made (never subresources, never
+  // violations), in request order. Same array reference throughout the
+  // session's life, like warnings/subresourceHits above.
+  endpoints: RequestEndpoint[];
 }
 
 function installScopeGuard(
@@ -341,9 +351,23 @@ function installScopeGuard(
   let reported = false;
   const warnings: string[] = [];
   const subresourceHits = new Map<string, number>();
+  // Every in-scope (never subresource, never a violation) request this
+  // session made, in request order — the autonomous explorer's surface
+  // map reads this to log endpoints it didn't have to guess at or probe
+  // for (packages/runner/src/agent/explorer.ts), reusing this route
+  // handler's own classification rather than a second listener.
+  const endpoints: RequestEndpoint[] = [];
 
   function recordSubresourceHit(host: string): void {
     subresourceHits.set(host, (subresourceHits.get(host) ?? 0) + 1);
+  }
+
+  function recordEndpoint(
+    method: string,
+    url: string,
+    resourceType: string,
+  ): void {
+    endpoints.push({ method, url, resourceType });
   }
 
   function isHttpUrl(raw: string): URL | undefined {
@@ -434,6 +458,13 @@ function installScopeGuard(
       }
       if (classification === 'allowed-subresource') {
         recordSubresourceHit(requestUrl.hostname);
+      }
+      if (classification === 'allowed') {
+        recordEndpoint(
+          request.method(),
+          requestUrl.toString(),
+          request.resourceType(),
+        );
       }
       // One unified path for every method: peek once without following
       // redirects, then either block an off-scope redirect target or hand
@@ -526,6 +557,7 @@ function installScopeGuard(
     violation,
     warnings,
     subresourceHits,
+    endpoints,
   };
 }
 
@@ -533,6 +565,7 @@ export interface ScopedSession {
   readonly page: Page;
   readonly warnings: readonly string[];
   readonly subresourceHits: ReadonlyMap<string, number>;
+  readonly endpoints: readonly RequestEndpoint[];
   // Populated by 'extract' actions, read by a later 'assert' action's
   // value-equals check and — since Week 5 Round 5a — by a QaExpect's
   // own value-equals check too. Same Map reference for the session's
@@ -553,10 +586,8 @@ export async function openScopedSession(
   const browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ serviceWorkers: 'block' });
   const page = await context.newPage();
-  const { ready, violation, warnings, subresourceHits } = installScopeGuard(
-    context,
-    config,
-  );
+  const { ready, violation, warnings, subresourceHits, endpoints } =
+    installScopeGuard(context, config);
   violation.catch(() => {
     // Ensure `violation` always has a handler attached immediately, even
     // if no action is ever run on this session (e.g. an empty batch) —
@@ -576,6 +607,7 @@ export async function openScopedSession(
     page,
     warnings,
     subresourceHits,
+    endpoints,
     extracted,
     async runAction(action) {
       const actionPromise = runOneAction(page, action, config, extracted);
