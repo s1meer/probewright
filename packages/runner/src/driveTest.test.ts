@@ -874,6 +874,39 @@ describe('driveQaTest', () => {
     },
     TIMEOUT_MS,
   );
+
+  it(
+    'drives a click on an id-less button, collected by role (Week 5 Round 3c)',
+    async () => {
+      await session.page.setContent(
+        '<!doctype html><html><body><button>Open menu</button></body></html>',
+      );
+
+      const test = {
+        title: 'id-less button',
+        body: '',
+        steps: [
+          {
+            text: '1. Click the Open menu button',
+            line: 1,
+            expects: [],
+            rules: [],
+          },
+        ],
+      };
+
+      const result = await driveQaTest({
+        test,
+        frontMatter: {},
+        config,
+        session,
+        model: fakeModel,
+      });
+
+      expect(result.stepsRun).toBe(1);
+    },
+    TIMEOUT_MS,
+  );
 });
 
 describe('accessibleName', () => {

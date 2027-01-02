@@ -398,51 +398,84 @@ function extractStringArray(
   return raw.filter((value): value is string => typeof value === 'string');
 }
 
-// Raw per-element data the browser-side $$eval callback extracts — no
-// branching here, just field reads, so the callback stays as small as
-// possible (V8 coverage can't instrument code that runs inside the
-// browser context, so every statement in it is structurally uncounted —
-// same root cause as a pure .d.ts file, just with real statements this
-// time). The actual accessible-name decision logic lives in
-// accessibleName below, a plain Node-side function that's fully unit
+// Raw per-element data the browser-side $$eval callback extracts — kept
+// as small as the visible/enabled filter and ref-stamping require, field
+// reads otherwise (V8 coverage can't instrument code that runs inside
+// the browser context, so every statement in it is structurally
+// uncounted — same root cause as a pure .d.ts file, just with real
+// statements this time). The actual accessible-name decision logic lives
+// in accessibleName below, a plain Node-side function that's fully unit
 // tested directly.
 export interface RawElementInfo {
   ref: string;
   tag: string;
   type?: string;
+  role?: string;
+  href?: string;
+  idHint?: string;
   labelText: string | null;
   ariaLabel: string | null;
   placeholder: string | null;
   textContent: string | null;
 }
 
-// Only elements with an id are collected — refs are always "#id". This
-// round's element collection matches how the demo app is built (every
-// interactive element has an id); synthesizing a selector for an id-less
-// element is future work, not this week's scope.
+// Interactive elements collected by role, not by id (Week 5 Round 3c):
+// a real page — sameerray.com.np, for instance — has no reason to put
+// ids on its nav links, and the old id-only selector made those
+// invisible to the model entirely, which could silently pick some
+// unrelated id'd element instead (Round 3b's false-positive PASS).
+// Each matched, visible, enabled element gets a generated
+// data-pw-ref="eN" attribute stamped onto the real DOM node, and `ref`
+// is the [data-pw-ref="eN"] selector for it — click/fill/select already
+// take any CSS selector, so no change is needed where a ref is used,
+// only in how one is produced. An element's own id (if it has one) is
+// carried as `idHint` only — extra context for the model, never the ref.
+const INTERACTIVE_SELECTOR = [
+  'a[href]',
+  'button',
+  '[role="button"]',
+  '[role="link"]',
+  '[role="tab"]',
+  '[role="menuitem"]',
+  'input',
+  'select',
+  'textarea',
+  'summary',
+].join(', ');
+
 async function collectRawElements(page: Page): Promise<RawElementInfo[]> {
-  return page.$$eval(
-    'input[id], button[id], a[id], select[id], textarea[id]',
-    (nodes) =>
-      nodes
-        .filter((element) => {
-          const rect = element.getBoundingClientRect();
-          return rect.width > 0 && rect.height > 0;
-        })
-        .map((element) => {
-          const id = element.id;
-          const label = document.querySelector(`label[for="${id}"]`);
-          return {
-            ref: `#${id}`,
-            tag: element.tagName.toLowerCase(),
-            type: element.getAttribute('type') ?? undefined,
-            labelText: label ? label.textContent : null,
-            ariaLabel: element.getAttribute('aria-label'),
-            placeholder: element.getAttribute('placeholder'),
-            textContent: element.textContent,
-          };
-        }),
-  );
+  return page.$$eval(INTERACTIVE_SELECTOR, (nodes) => {
+    function isDisabled(element: Element): boolean {
+      if (element.getAttribute('aria-disabled') === 'true') return true;
+      return 'disabled' in element
+        ? Boolean((element as unknown as { disabled: boolean }).disabled)
+        : false;
+    }
+
+    return nodes
+      .filter((element) => {
+        const rect = element.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0 && !isDisabled(element);
+      })
+      .map((element, index) => {
+        const ref = `[data-pw-ref="e${index}"]`;
+        element.setAttribute('data-pw-ref', `e${index}`);
+        const id = element.id || undefined;
+        const label = id ? document.querySelector(`label[for="${id}"]`) : null;
+        return {
+          ref,
+          tag: element.tagName.toLowerCase(),
+          type: element.getAttribute('type') ?? undefined,
+          role: element.getAttribute('role') ?? undefined,
+          href: element.getAttribute('href') ?? undefined,
+          idHint: id,
+          labelText: label ? label.textContent : null,
+          ariaLabel: element.getAttribute('aria-label'),
+          placeholder: element.getAttribute('placeholder'),
+          textContent: element.textContent,
+        };
+      });
+  });
 }
 
 export function accessibleName(info: RawElementInfo): string {
@@ -485,6 +518,9 @@ async function collectElements(
     ref: info.ref,
     tag: info.tag,
     type: info.type,
+    role: info.role,
+    href: info.href && redactKnownSecrets(info.href, secretNames),
+    idHint: info.idHint,
     text: redactKnownSecrets(accessibleName(info), secretNames),
   }));
 }
