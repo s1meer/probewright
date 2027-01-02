@@ -27,8 +27,27 @@ describe('negated and ambiguous Expect: lines', () => {
     'the page shows "A" and "B"',
     'the page shows "A" but not "B"',
     'total never equals "5"',
+    'the page fails to show "Error"',
+    'the page refuses to display "Error"',
+    'we expect the page to avoid showing "Error"',
+    'the page shows "Error" only after a failure',
+    'it is false that the page shows "Error"',
+    'no error banner shows "Error"',
   ])('leaves %s unverified', (line) => {
     expect(mapExpectToCheck(line)).toBeUndefined();
+  });
+
+  it.each([
+    'the page shows "Saved"',
+    'the welcome banner should show "Saved"',
+    '"Saved" is visible',
+    'the "Saved" heading is visible',
+    'the status message "Saved" is now visible.',
+  ])('maps %s to text-visible', (line) => {
+    expect(mapExpectToCheck(line)).toEqual({
+      kind: 'text-visible',
+      text: 'Saved',
+    });
   });
 
   it('ignores negation words inside the quoted text', () => {

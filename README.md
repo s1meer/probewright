@@ -38,6 +38,10 @@ Only what's built and has a test behind it:
 
 - **`.qa.md` tests** — plain-English QA scripts (front matter + numbered
   steps + `Expect:`/`rule:` lines), parsed into a strict `QaTest[]`.
+- **Deterministic `Expect:` checks** — a text check needs one quoted string
+  in a recognised sentence, such as `the banner shows "Saved"`,
+  `the "Skills" section is visible` or `"Error" is hidden`. Other wording is
+  reported as `UNVERIFIED`, never guessed.
 - **Playwright runner** — drives a real Chromium session one step at a
   time, model-directed, through `driveQaTest`.
 - **Scope guard** — every navigation, request, redirect, popup and iframe

@@ -12,11 +12,10 @@ import { redactKnownSecrets } from './textHelpers.js';
 //   value-equals, element-count) via plain pattern matching on the
 //   line's own text — no model call to do the mapping either, in this
 //   round. The check itself always runs in code against the DOM; there
-//   is no "the model judged this visible" path. Negation/hedged
-//   phrasing ("is not visible", "no longer shows", "should not
-//   contain", "hidden", "absent") maps to text-hidden (the negated
-//   check) when there's a quoted literal to anchor it, and otherwise
-//   stays UNVERIFIED — never to the positive text-visible check.
+//   is no "the model judged this visible" path. Text checks accept only
+//   the sentence shapes listed below (VISIBLE_SENTENCES and
+//   HIDDEN_SENTENCES) around one quoted literal; any other wording
+//   stays UNVERIFIED.
 // - An Expect: line (or a rule: name) that doesn't map to a registered
 //   deterministic check stays UNVERIFIED with a reason. Never guessed
 //   as PASS.
@@ -46,20 +45,39 @@ export type DeterministicOutcome =
   | { status: 'FAIL'; expected: string; actual: string }
   | { status: 'UNVERIFIED'; reason: string };
 
-const TEXT_VISIBLE_VERB_PATTERN =
-  /\b(shows?|displays?|contains?|says?|is visible|are visible)\b/i;
+// The only sentence shapes that become a text check, matched against the
+// whole line with its quoted literal reduced to "". Anything else stays
+// UNVERIFIED: listing what is accepted is safe where listing the ways to
+// negate a sentence ("fails to show", "refuses to display") never ends.
+const NOUN =
+  '(?:page|screen|dashboard|banner|message|header|footer|form|table|list|row|line|title|heading|label|button|link|field|dialog|modal|alert|toast|notice|panel|card|section|entry|sidebar|menu)';
+const SUBJECT = `(?:(?:the|a|an) )?(?:[\\w-]+ ){0,2}${NOUN}`;
+const TARGET = `(?:(?:${SUBJECT}|the) )?""(?: (?:[\\w-]+ ){0,2}${NOUN})?`;
+const VERB = '(?:shows?|displays?|contains?|says?)';
 
-// Negation/hedged phrasing (Week 5 Round 5a follow-up) — checked before
-// the positive text-visible fallback below, and always returns (a
-// negated check, or undefined) rather than falling through, so none of
-// this can ever land on the positive check instead: "no longer shows"
-// contains "shows", and would otherwise match TEXT_VISIBLE_VERB_PATTERN
-// with the opposite of the intended meaning.
-const NEGATED_PHRASE_PATTERN =
-  /\b(?:is not|isn't|are not|aren't|(?:no longer|never) (?:shows?|displays?|contains?)|should(?:n't| not) (?:show|display|contain)|does(?:n't| not) (?:show|display|contain)|hidden|absent)\b/gi;
+function sentence(body: string): RegExp {
+  return new RegExp(`^${body}\\.?$`, 'i');
+}
 
-// Any word that can flip a sentence's meaning. One that isn't part of a
-// single NEGATED_PHRASE_PATTERN match makes the line UNVERIFIED.
+const VISIBLE_SENTENCES = [
+  sentence(
+    `(?:${SUBJECT} )?(?:(?:now|still|also|should|must) )?${VERB} (?:the )?""`,
+  ),
+  sentence(`${TARGET} (?:is|are|should be)(?: now| still| also)? visible`),
+];
+
+const HIDDEN_SENTENCES = [
+  sentence(
+    `(?:${SUBJECT} )?(?:no longer|never|(?:does|should|must)(?:n't| not)) ${VERB} (?:the )?""`,
+  ),
+  sentence(
+    `${TARGET} (?:(?:is|are|should be) (?:not visible|hidden|absent)|(?:isn't|aren't) visible)`,
+  ),
+];
+
+// Words that flip a sentence's meaning. A subject can't smuggle one in
+// ("no error banner shows ..."): a visible check needs none of these, a
+// hidden check exactly one.
 const NEGATION_WORD_PATTERN =
   /\b(?:not|never|no|none|nothing|neither|nor|without|cannot|hidden|absent|missing|gone|disappears?|disappeared)\b|n't\b/gi;
 
@@ -110,16 +128,14 @@ export function mapExpectToCheck(text: string): DeterministicCheck | undefined {
   const [literal, ...others] = literals;
   if (literal === undefined || others.length > 0) return undefined;
 
-  if (negations > 0) {
-    const phrases = prose.match(NEGATED_PHRASE_PATTERN)?.length ?? 0;
-    return negations === 1 && phrases === 1
-      ? { kind: 'text-hidden', text: literal }
-      : undefined;
+  const matches = (shape: RegExp) => shape.test(prose);
+  if (negations === 0 && VISIBLE_SENTENCES.some(matches)) {
+    return { kind: 'text-visible', text: literal };
   }
-
-  return TEXT_VISIBLE_VERB_PATTERN.test(prose)
-    ? { kind: 'text-visible', text: literal }
-    : undefined;
+  if (negations === 1 && HIDDEN_SENTENCES.some(matches)) {
+    return { kind: 'text-hidden', text: literal };
+  }
+  return undefined;
 }
 
 // Counts every visible match, not just the first: a hidden copy ahead of a
