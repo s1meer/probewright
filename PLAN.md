@@ -114,15 +114,34 @@ fixed in that round, lowest priority of the findings there:
   the first real model call still happens before that misconfiguration
   is caught. Could be validated once up front in `driveQaTest` instead.
 
-| Day | Date       | Item | Commit | Status |
-| --- | ---------- | ---- | ------ | ------ |
-| Sat | 2027-01-23 |      |        |        |
-| Sun | 2027-01-24 |      |        |        |
-| Mon | 2027-01-25 |      |        |        |
-| Tue | 2027-01-26 |      |        |        |
-| Wed | 2027-01-27 |      |        |        |
-| Thu | 2027-01-28 |      |        |        |
-| Fri | 2027-01-29 |      |        |        |
+| Day | Date       | Item                                                                                                              | Commit    | Status |
+| --- | ---------- | ----------------------------------------------------------------------------------------------------------------- | --------- | ------ |
+| Sat | 2027-01-23 | Round 1: L1 malformed `Location` hang, L3 iframe off-scope reporting gap, L4 pre-call `maxCostUsd` validation     | `b10a58e` | done   |
+| Sun | 2027-01-24 | Round 2: first live config against sameerray.com.np — discovery, `allowedHosts`, first `.qa.md` test files        | `0ffdf15` | done   |
+| Mon | 2027-01-25 | Round 3a: `subresourceHosts` — exact-hostname, GET-only, static-asset-only allowlist for CDN/font/video hosts     | `6ff505b` | done   |
+| Tue | 2027-01-26 | Round 3c: role-based element collection, post-click anchor hash-check, honest UNVERIFIED-until-`Expect` status    | `33eda99` | done   |
+| Wed | 2027-01-27 | Round 3d: partial token/cost usage on failure (`getPartialUsage`), `target=_blank` new-tab detection              | `f4d108a` | done   |
+| Thu | 2027-01-28 | Round 4 + 5a: restored the post-call `maxCostUsd`/`maxTokensPerRun` check; deterministic `Expect:`/`rule:` engine | `f433870` | done   |
+| Fri | 2027-01-29 | Round 5a follow-up + 5b: negation/hedged phrasing; `fee-matches` rule, exact-decimal parser, done-when test       | `7c119d6` | done   |
+
+All of Week 5 actually landed on 2027-01-02, ahead of schedule — each
+row above is one day's worth of plan scope, not one calendar day.
+Two same-day commits aren't their own row, same as Week 2's
+`8410f3b`: `c38fb0b` (Round 4, merged before Round 5a the same Thursday)
+and `72e842d` (the Round 5a negation/hedged-phrasing follow-up, merged
+before Round 5b the same Friday). Also not plan items, so not rows:
+a read-only secrets scan (gitleaks/history grep, clean — no commit),
+an unrelated README/brand-assets tangent (`5744bfe`), and Round 3b's
+first live model run against sameerray.com.np (surfaced the id-only
+element-collection false positive that Round 3c then fixed — no code
+change of its own). A follow-up round, 5c (docs + a test-only fee-bug
+flag on `calculateFee` proving `fee-matches` catches a regression in
+the fee calculation itself, not just a different input amount), isn't
+its own row either — it's this backfill plus test coverage, not new
+plan scope.
+
+`pnpm -r test:coverage` is green and Week 5's "done when" is met: see
+`STATE.md`'s Week 5 section for the full round-by-round detail.
 
 ## Week 6, Jan 30 – Feb 5: reports
 
