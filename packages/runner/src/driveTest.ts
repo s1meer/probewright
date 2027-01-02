@@ -48,6 +48,7 @@ export async function driveQaTest(
   options: DriveTestOptions,
 ): Promise<DriveTestResult> {
   const { test, frontMatter, config, session, model } = options;
+  checkMaxCostUsdConfigured(config);
   const vars = extractStringMap(frontMatter, 'vars');
   const secretNames = extractStringArray(frontMatter, 'secrets');
   const state: DriveTestResult = {
@@ -83,6 +84,26 @@ export async function driveQaTest(
 
   state.warnings = [...session.warnings];
   return state;
+}
+
+// Validated once up front, before any model call, so a misconfigured
+// maxCostUsd (no price on the planner model to project it from) fails the
+// run immediately instead of only after the first paid call has already
+// happened (review/2027-01-01-week4-review.md, finding L4). The post-call
+// checkTokenAndCostBudget below still re-checks this on every call — that
+// stays the real backstop; this is just the up-front version of the same
+// config error, raised before any cost is incurred.
+function checkMaxCostUsdConfigured(config: QaConfig): void {
+  if (config.budgets.maxCostUsd === undefined) return;
+  const planner = config.models.planner;
+  if (
+    planner.costPerInputTokenUsd === undefined ||
+    planner.costPerOutputTokenUsd === undefined
+  ) {
+    throw new Error(
+      'budgets.maxCostUsd is set but models.planner is missing costPerInputTokenUsd/costPerOutputTokenUsd',
+    );
+  }
 }
 
 interface LastCallUsage {
@@ -244,18 +265,15 @@ function checkTokenAndCostBudget(ctx: StepContext): void {
     }
   }
   if (budgets.maxCostUsd !== undefined) {
+    // The planner's per-token prices are guaranteed present here:
+    // checkMaxCostUsdConfigured runs once, up front, before driveQaTest's
+    // very first call, and throws the same config error if they're
+    // missing — this function can't be reached with maxCostUsd set and
+    // no prices (finding L4).
     const planner = ctx.config.models.planner;
-    if (
-      planner.costPerInputTokenUsd === undefined ||
-      planner.costPerOutputTokenUsd === undefined
-    ) {
-      throw new Error(
-        'budgets.maxCostUsd is set but models.planner is missing costPerInputTokenUsd/costPerOutputTokenUsd',
-      );
-    }
     ctx.state.costUsd =
-      ctx.state.inputTokens * planner.costPerInputTokenUsd +
-      ctx.state.outputTokens * planner.costPerOutputTokenUsd;
+      ctx.state.inputTokens * planner.costPerInputTokenUsd! +
+      ctx.state.outputTokens * planner.costPerOutputTokenUsd!;
     if (ctx.state.costUsd > budgets.maxCostUsd) {
       throw new Error(
         `exceeded maxCostUsd (${budgets.maxCostUsd}): spent $${ctx.state.costUsd.toFixed(6)}`,
