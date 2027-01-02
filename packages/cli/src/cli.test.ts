@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -175,6 +175,48 @@ describe('main', () => {
     // fail fast, which is fine: this test only cares that cwd's
     // .env.local was loaded into process.env before that happened.
     await main(['run', join(cwd, 'missing')], io, cwd);
+
+    expect(process.env.PROBEWRIGHT_TEST_CLI_LOAD_ENV).toBe('from-file');
+    delete process.env.PROBEWRIGHT_TEST_CLI_LOAD_ENV;
+  });
+
+  it('loads .env.local from cwd before dispatching to interactive mode too', async () => {
+    writeFileSync(
+      join(cwd, '.env.local'),
+      'PROBEWRIGHT_TEST_CLI_LOAD_ENV=from-file\n',
+    );
+    delete process.env.PROBEWRIGHT_TEST_CLI_LOAD_ENV;
+
+    const dir = join(cwd, 'examples', 'demo');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, 'probewright.config'),
+      [
+        'baseUrl: http://127.0.0.1:1',
+        'scope:',
+        '  allowedHosts: ["127.0.0.1"]',
+        '  authorizedBy: tester',
+        'models:',
+        '  planner: { provider: fake, model: fake }',
+        '  writer: { provider: fake, model: fake }',
+        '  judge: { provider: fake, model: fake }',
+      ].join('\n'),
+    );
+    writeFileSync(
+      join(dir, 'home.qa.md'),
+      '---\nauthorizedBy: tester\n---\n## A test\n\n1. Navigate to /\n',
+    );
+
+    const io = collectingIO();
+    const stdin = new PassThrough();
+    stdin.end('existing\n1\n');
+
+    // The run itself still fails (127.0.0.1:1 refuses the connection)
+    // — irrelevant here. The point is that the env var from .env.local
+    // is already in process.env by the time the interactive flow (and
+    // the fake-adapter run it drives) runs at all, the same as "run"
+    // above.
+    await main([], io, cwd, stdin);
 
     expect(process.env.PROBEWRIGHT_TEST_CLI_LOAD_ENV).toBe('from-file');
     delete process.env.PROBEWRIGHT_TEST_CLI_LOAD_ENV;

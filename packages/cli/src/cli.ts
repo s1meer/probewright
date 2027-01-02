@@ -73,6 +73,7 @@ export async function main(
   stdin: NodeJS.ReadableStream = process.stdin,
 ): Promise<number> {
   if (argv.length === 0) {
+    loadEnvLocal(cwd);
     return runInteractive({ cwd, io, stdin });
   }
 
