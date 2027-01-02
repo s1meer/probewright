@@ -1,8 +1,10 @@
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { load } from 'js-yaml';
+import { parseQaConfig, type QaConfig } from '@probewright/core';
 import { createPrompter, type Prompter } from './prompt.js';
 import { initCommand } from './init.js';
-import { runCommand } from './run.js';
+import { isLocalHost, runCommand } from './run.js';
 import { SCAFFOLD_FILES } from './initTemplates.js';
 
 export interface InteractiveIO {
@@ -160,6 +162,76 @@ async function promptNewTarget(
   return dir;
 }
 
+// Best-effort: failing to load/parse the target's config here isn't
+// this function's problem to report — runCommand's own, already-
+// tested error handling does that properly. undefined just means
+// "skip the confirmation gate", falling through to runCommand exactly
+// as before, which then fails the same way it always did.
+function tryLoadConfig(dir: string): QaConfig | undefined {
+  try {
+    const raw = load(readFileSync(join(dir, 'probewright.config'), 'utf8'));
+    return parseQaConfig(raw);
+  } catch {
+    return undefined;
+  }
+}
+
+export function formatTargetSummary(config: QaConfig): string {
+  const { budgets, models, scope } = config;
+  const budgetParts = [
+    `maxStepsPerRun=${budgets.maxStepsPerRun}`,
+    `maxActionsPerBatch=${budgets.maxActionsPerBatch}`,
+    ...(budgets.maxTokensPerRun !== undefined
+      ? [`maxTokensPerRun=${budgets.maxTokensPerRun}`]
+      : []),
+    ...(budgets.maxCostUsd !== undefined
+      ? [`maxCostUsd=${budgets.maxCostUsd}`]
+      : []),
+  ];
+  const subresourceLine =
+    scope.subresourceHosts.length > 0
+      ? `\n  subresourceHosts: ${scope.subresourceHosts.join(', ')}`
+      : '';
+  return (
+    `\nTarget: ${config.baseUrl}\n` +
+    `  allowedHosts: ${scope.allowedHosts.join(', ')}\n` +
+    `  authorizedBy: ${scope.authorizedBy}${subresourceLine}\n` +
+    `Model: ${models.planner.provider}/${models.planner.model}\n` +
+    `Budgets: ${budgetParts.join(', ')}\n`
+  );
+}
+
+// Reuses run.ts's own isLocalHost (the same notion of "local" its
+// liveRunRefusalReason checks) purely to decide whether to ask at all
+// — the actual enforcement is still entirely liveRunRefusalReason's,
+// run unchanged inside runCommand. proceed: false means runCommand
+// must never be called at all: passing live: false through instead
+// would not be equivalent, since that guard has its own "unless the
+// model is fake" exception that a real browser session against a real
+// host shouldn't get to ride through on this flow's behalf.
+async function decideLiveFlag(
+  prompter: Prompter,
+  io: InteractiveIO,
+  dir: string,
+): Promise<{ live: boolean; proceed: boolean }> {
+  const config = tryLoadConfig(dir);
+  if (config === undefined || isLocalHost(new URL(config.baseUrl).hostname)) {
+    return { live: false, proceed: true };
+  }
+
+  io.stdout(formatTargetSummary(config));
+  const proceed = await prompter.askYesNo(
+    'Run live against this non-localhost target?',
+    false,
+  );
+  if (!proceed) {
+    io.stderr(
+      'Not running live — stopping before touching a non-localhost target.\n',
+    );
+  }
+  return { live: proceed, proceed };
+}
+
 export interface RunInteractiveOptions {
   cwd: string;
   io: InteractiveIO;
@@ -196,10 +268,13 @@ export async function runInteractive(
 
     if (dir === undefined) return 1;
 
-    // Week 6 R1/R2/R3 (the autonomous agent) aren't wired in here yet —
-    // this wraps the existing scripted "run" only, per this round's
+    const { live, proceed } = await decideLiveFlag(prompter, io, dir);
+    if (!proceed) return 1;
+
+    // Week 6 R1/R2/R3 (the autonomous agent) aren't wired in here yet
+    // — this wraps the existing scripted "run" only, per this round's
     // explicit scope.
-    return runCommand(dir, { live: false }, io);
+    return runCommand(dir, { live }, io);
   } finally {
     prompter.close();
   }

@@ -3,10 +3,19 @@ export const CLI_VERSION = '0.1.0';
 export const USAGE = `probewright — drive .qa.md tests through a model, against a scope-guarded host allowlist.
 
 Usage:
+  probewright
   probewright init <dir> [--force]
   probewright run <dir> [--model <provider/model>] [--out <dir>] [--live]
   probewright --help
   probewright --version
+
+With no arguments at all, probewright opens an interactive prompt:
+pick a new target (asks a URL and whether you own or are authorized to
+test it, scaffolds it, then runs it) or an existing examples/*
+folder to run. Defaults to the "fake" model and localhost; a
+non-localhost target always shows its scope/model/budgets and asks
+"Run live?" before doing anything, using the same --live guard below
+— never bypassed.
 
 Commands:
   init <dir>  Scaffolds <dir> with a commented probewright.config and two

@@ -17,6 +17,7 @@ import { createServer } from '@probewright/demo-app';
 import {
   applyNewTargetAnswers,
   buildAuthorizedBy,
+  formatTargetSummary,
   listExampleFolders,
   matchExampleFolder,
   runInteractive,
@@ -142,6 +143,66 @@ describe('pure helpers', () => {
       expect(buildAuthorizedBy('Jane Doe', '2027-01-02')).toBe(
         'Jane Doe, confirmed authorized via interactive prompt, 2027-01-02',
       );
+    });
+  });
+
+  describe('formatTargetSummary', () => {
+    it('includes baseUrl, allowedHosts, authorizedBy, model, and budgets', () => {
+      const config = parseQaConfig({
+        baseUrl: 'https://example.com',
+        scope: { allowedHosts: ['example.com'], authorizedBy: 'Jane Doe' },
+        budgets: { maxStepsPerRun: 40, maxActionsPerBatch: 8 },
+        models: {
+          planner: { provider: 'gemini', model: 'gemini-3.5-flash-lite' },
+          writer: { provider: 'gemini', model: 'gemini-3.5-flash-lite' },
+          judge: { provider: 'gemini', model: 'gemini-3.5-flash-lite' },
+        },
+      });
+
+      const summary = formatTargetSummary(config);
+
+      expect(summary).toContain('Target: https://example.com');
+      expect(summary).toContain('allowedHosts: example.com');
+      expect(summary).toContain('authorizedBy: Jane Doe');
+      expect(summary).toContain('Model: gemini/gemini-3.5-flash-lite');
+      expect(summary).toContain('maxStepsPerRun=40');
+      expect(summary).toContain('maxActionsPerBatch=8');
+      expect(summary).not.toContain('subresourceHosts');
+      expect(summary).not.toContain('maxTokensPerRun');
+      expect(summary).not.toContain('maxCostUsd');
+    });
+
+    it('includes subresourceHosts, maxTokensPerRun, and maxCostUsd when set', () => {
+      const config = parseQaConfig({
+        baseUrl: 'https://example.com',
+        scope: {
+          allowedHosts: ['example.com'],
+          authorizedBy: 'Jane Doe',
+          subresourceHosts: ['fonts.example.com'],
+        },
+        budgets: {
+          maxStepsPerRun: 40,
+          maxActionsPerBatch: 8,
+          maxTokensPerRun: 20000,
+          maxCostUsd: 0.5,
+        },
+        models: {
+          planner: {
+            provider: 'gemini',
+            model: 'gemini-3.5-flash-lite',
+            costPerInputTokenUsd: 0.0000003,
+            costPerOutputTokenUsd: 0.0000025,
+          },
+          writer: { provider: 'gemini', model: 'gemini-3.5-flash-lite' },
+          judge: { provider: 'gemini', model: 'gemini-3.5-flash-lite' },
+        },
+      });
+
+      const summary = formatTargetSummary(config);
+
+      expect(summary).toContain('subresourceHosts: fonts.example.com');
+      expect(summary).toContain('maxTokensPerRun=20000');
+      expect(summary).toContain('maxCostUsd=0.5');
     });
   });
 
@@ -352,5 +413,136 @@ describe('runInteractive', () => {
 
     expect(code).toBe(1);
     expect(io.errLines.join('')).toContain('expected "new" or "existing"');
+  });
+
+  describe('live confirmation for a non-localhost target', () => {
+    // 'localhost.' (trailing dot: an explicit, absolute FQDN) is a
+    // different string from 'localhost', so run.ts's isLocalHost
+    // treats it as non-local — while still resolving to the loopback
+    // server below exactly like 'localhost' would, with no real
+    // network touched. This is what lets the "accepts" test prove
+    // live: true actually reaches a real run without depending on any
+    // actual external host.
+    function nonLocalConfig(baseUrl: string): string {
+      return [
+        `baseUrl: ${baseUrl}`,
+        'scope:',
+        '  allowedHosts: ["localhost."]',
+        '  authorizedBy: tester',
+        'models:',
+        '  planner: { provider: fake, model: fake }',
+        '  writer: { provider: fake, model: fake }',
+        '  judge: { provider: fake, model: fake }',
+      ].join('\n');
+    }
+
+    it('skips the gate and falls through to runCommand when the config cannot be loaded at all', async () => {
+      const dir = join(cwd, 'examples', 'demo');
+      mkdirSync(dir, { recursive: true });
+      // No probewright.config at all — tryLoadConfig fails, so the
+      // gate is skipped entirely (live stays false) and runCommand
+      // itself is the one that reports this, the same as it always
+      // has for a missing config.
+      const io = collectingIO();
+      const stdin = scriptedStdin(['existing', '1']);
+
+      const code = await runInteractive({ cwd, io, stdin });
+
+      expect(code).toBe(1);
+      expect(io.lines.join('')).not.toContain('Run live against');
+      expect(io.errLines.join('')).toContain('probewright.config');
+    });
+
+    it('declines cleanly: asks, says no, never calls runCommand at all', async () => {
+      const dir = join(cwd, 'examples', 'demo');
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(dir, 'probewright.config'),
+        nonLocalConfig('http://localhost.:1'),
+      );
+      writeFileSync(
+        join(dir, 'home.qa.md'),
+        '---\nauthorizedBy: tester\n---\n## A test\n\n1. Navigate to /\n',
+      );
+
+      const io = collectingIO();
+      const stdin = scriptedStdin(['existing', '1', 'n']);
+
+      const code = await runInteractive({ cwd, io, stdin });
+
+      expect(code).toBe(1);
+      expect(io.lines.join('')).toContain(
+        'Run live against this non-localhost target?',
+      );
+      expect(io.lines.join('')).toContain('Target: http://localhost.:1');
+      expect(io.errLines.join('')).toContain('Not running live');
+      // The decisive check: runCommand's own "Using model:" line never
+      // appears, proving it was never invoked at all for this dir.
+      expect(io.lines.join('')).not.toContain('Using model:');
+    });
+
+    it(
+      'accepts: asks, says yes, and actually runs live against the real local target',
+      async () => {
+        const server = createServer();
+        const port = await listen(server);
+        try {
+          const dir = join(cwd, 'examples', 'demo');
+          mkdirSync(dir, { recursive: true });
+          writeFileSync(
+            join(dir, 'probewright.config'),
+            nonLocalConfig(`http://localhost.:${port}`),
+          );
+          writeFileSync(
+            join(dir, 'home.qa.md'),
+            '---\nauthorizedBy: tester\n---\n## Login page loads\n\n1. Navigate to /login\n',
+          );
+
+          const io = collectingIO();
+          const stdin = scriptedStdin(['existing', '1', 'y']);
+
+          const code = await runInteractive({ cwd, io, stdin });
+
+          expect(io.lines.join('')).toContain('Using model: fake/fake');
+          expect(io.lines.join('')).toContain('Login page loads');
+          expect(typeof code).toBe('number');
+        } finally {
+          await close(server);
+        }
+      },
+      TIMEOUT_MS,
+    );
+
+    it('skips the confirmation gate entirely for a localhost target', async () => {
+      const dir = join(cwd, 'examples', 'demo');
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(dir, 'probewright.config'),
+        [
+          'baseUrl: http://127.0.0.1:1',
+          'scope:',
+          '  allowedHosts: ["127.0.0.1"]',
+          '  authorizedBy: tester',
+          'models:',
+          '  planner: { provider: fake, model: fake }',
+          '  writer: { provider: fake, model: fake }',
+          '  judge: { provider: fake, model: fake }',
+        ].join('\n'),
+      );
+      writeFileSync(
+        join(dir, 'home.qa.md'),
+        '---\nauthorizedBy: tester\n---\n## A test\n\n1. Navigate to /\n',
+      );
+
+      const io = collectingIO();
+      // Only 2 answers queued — a 3rd "live?" question would leave this
+      // flow hanging on a never-delivered answer and fail the test by
+      // timeout, proving no such question was asked.
+      const stdin = scriptedStdin(['existing', '1']);
+
+      await runInteractive({ cwd, io, stdin });
+
+      expect(io.lines.join('')).not.toContain('Run live against');
+    });
   });
 });
