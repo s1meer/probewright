@@ -1,0 +1,81 @@
+import { loadEnvLocal } from './loadEnv.js';
+import { runCommand } from './commands/run.js';
+import { CLI_VERSION, USAGE } from './help.js';
+
+export interface CliIO {
+  stdout: (line: string) => void;
+  stderr: (line: string) => void;
+}
+
+interface ParsedRunArgs {
+  dir: string;
+  model?: string;
+  out?: string;
+  live: boolean;
+}
+
+function parseRunArgs(args: string[]): ParsedRunArgs | undefined {
+  let dir: string | undefined;
+  let model: string | undefined;
+  let out: string | undefined;
+  let live = false;
+
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    if (arg === '--model') {
+      model = args[++i];
+      if (model === undefined) return undefined;
+    } else if (arg === '--out') {
+      out = args[++i];
+      if (out === undefined) return undefined;
+    } else if (arg === '--live') {
+      live = true;
+    } else if (!arg.startsWith('-') && dir === undefined) {
+      dir = arg;
+    } else {
+      return undefined;
+    }
+  }
+
+  if (dir === undefined) return undefined;
+  return { dir, model, out, live };
+}
+
+export async function main(
+  argv: string[],
+  io: CliIO,
+  cwd: string,
+): Promise<number> {
+  const [command, ...rest] = argv;
+
+  if (command === '--help' || command === '-h') {
+    io.stdout(USAGE);
+    return 0;
+  }
+
+  if (command === '--version' || command === '-v') {
+    io.stdout(`${CLI_VERSION}\n`);
+    return 0;
+  }
+
+  if (command === 'run') {
+    const parsed = parseRunArgs(rest);
+    if (!parsed) {
+      io.stderr(
+        'Usage: probewright run <dir> [--model <provider/model>] [--out <dir>] [--live]\n',
+      );
+      return 1;
+    }
+    loadEnvLocal(cwd);
+    return runCommand(
+      parsed.dir,
+      { model: parsed.model, out: parsed.out, live: parsed.live },
+      io,
+    );
+  }
+
+  io.stderr(
+    `Unknown command "${command ?? ''}". Run "probewright run <dir>".\n`,
+  );
+  return 1;
+}

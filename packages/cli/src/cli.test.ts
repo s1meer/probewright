@@ -1,0 +1,133 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { main, type CliIO } from './cli.js';
+
+function collectingIO(): CliIO & { lines: string[]; errLines: string[] } {
+  const lines: string[] = [];
+  const errLines: string[] = [];
+  return {
+    lines,
+    errLines,
+    stdout: (line) => lines.push(line),
+    stderr: (line) => errLines.push(line),
+  };
+}
+
+describe('main', () => {
+  let cwd: string;
+
+  beforeEach(() => {
+    cwd = mkdtempSync(join(tmpdir(), 'probewright-cli-'));
+  });
+
+  afterEach(() => {
+    rmSync(cwd, { recursive: true, force: true });
+  });
+
+  it('--help prints usage and exits 0', async () => {
+    const io = collectingIO();
+    const code = await main(['--help'], io, cwd);
+    expect(code).toBe(0);
+    expect(io.lines.join('')).toContain('Usage:');
+    expect(io.lines.join('')).toContain('probewright run');
+  });
+
+  it('-h prints usage and exits 0', async () => {
+    const io = collectingIO();
+    const code = await main(['-h'], io, cwd);
+    expect(code).toBe(0);
+    expect(io.lines.join('')).toContain('Usage:');
+  });
+
+  it('--version prints the version and exits 0', async () => {
+    const io = collectingIO();
+    const code = await main(['--version'], io, cwd);
+    expect(code).toBe(0);
+    expect(io.lines.join('').trim()).toBe('0.1.0');
+  });
+
+  it('-v prints the version and exits 0', async () => {
+    const io = collectingIO();
+    const code = await main(['-v'], io, cwd);
+    expect(code).toBe(0);
+    expect(io.lines.join('').trim()).toBe('0.1.0');
+  });
+
+  it('rejects an unknown command', async () => {
+    const io = collectingIO();
+    const code = await main(['bogus'], io, cwd);
+    expect(code).toBe(1);
+    expect(io.errLines.join('')).toContain('Unknown command "bogus"');
+  });
+
+  it('rejects no command at all', async () => {
+    const io = collectingIO();
+    const code = await main([], io, cwd);
+    expect(code).toBe(1);
+    expect(io.errLines.join('')).toContain('Unknown command ""');
+  });
+
+  it('rejects "run" with no directory argument', async () => {
+    const io = collectingIO();
+    const code = await main(['run'], io, cwd);
+    expect(code).toBe(1);
+    expect(io.errLines.join('')).toContain('Usage: probewright run');
+  });
+
+  it('rejects "run" with a dangling --model flag and no value', async () => {
+    const io = collectingIO();
+    const code = await main(['run', 'somedir', '--model'], io, cwd);
+    expect(code).toBe(1);
+    expect(io.errLines.join('')).toContain('Usage: probewright run');
+  });
+
+  it('rejects "run" with a dangling --out flag and no value', async () => {
+    const io = collectingIO();
+    const code = await main(['run', 'somedir', '--out'], io, cwd);
+    expect(code).toBe(1);
+    expect(io.errLines.join('')).toContain('Usage: probewright run');
+  });
+
+  it('accepts "run" with a --live flag (parses it, doesn\'t hit the usage error)', async () => {
+    const io = collectingIO();
+    const code = await main(['run', join(cwd, 'missing'), '--live'], io, cwd);
+    // Fails later (no probewright.config at that path) — the point here
+    // is only that --live itself parsed, never tripping "Usage: ...".
+    expect(code).toBe(1);
+    expect(io.errLines.join('')).not.toContain('Usage: probewright run');
+    expect(io.errLines.join('')).toContain('probewright.config');
+  });
+
+  it('rejects "run" with an unrecognized flag', async () => {
+    const io = collectingIO();
+    const code = await main(['run', 'somedir', '--bogus'], io, cwd);
+    expect(code).toBe(1);
+    expect(io.errLines.join('')).toContain('Usage: probewright run');
+  });
+
+  it('rejects "run" with two positional directory arguments', async () => {
+    const io = collectingIO();
+    const code = await main(['run', 'dir-one', 'dir-two'], io, cwd);
+    expect(code).toBe(1);
+    expect(io.errLines.join('')).toContain('Usage: probewright run');
+  });
+
+  it('loads .env.local from cwd before dispatching to "run"', async () => {
+    writeFileSync(
+      join(cwd, '.env.local'),
+      'PROBEWRIGHT_TEST_CLI_LOAD_ENV=from-file\n',
+    );
+    delete process.env.PROBEWRIGHT_TEST_CLI_LOAD_ENV;
+
+    const io = collectingIO();
+    // Points "run" at a directory with no probewright.config — it'll
+    // fail fast, which is fine: this test only cares that cwd's
+    // .env.local was loaded into process.env before that happened.
+    await main(['run', join(cwd, 'missing')], io, cwd);
+
+    expect(process.env.PROBEWRIGHT_TEST_CLI_LOAD_ENV).toBe('from-file');
+    delete process.env.PROBEWRIGHT_TEST_CLI_LOAD_ENV;
+  });
+});

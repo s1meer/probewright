@@ -33,6 +33,37 @@ importers:
         specifier: ^2.1.8
         version: 2.1.9(@types/node@22.20.8)
 
+  packages/cli:
+    dependencies:
+      '@probewright/core':
+        specifier: workspace:*
+        version: link:../core
+      '@probewright/runner':
+        specifier: workspace:*
+        version: link:../runner
+      js-yaml:
+        specifier: ^4.3.3
+        version: 4.3.3
+    devDependencies:
+      '@probewright/demo-app':
+        specifier: workspace:*
+        version: link:../demo-app
+      '@types/js-yaml':
+        specifier: ^4.0.9
+        version: 4.0.9
+      '@types/node':
+        specifier: ^22.20.8
+        version: 22.20.8
+      '@vitest/coverage-v8':
+        specifier: ^2.1.8
+        version: 2.1.9(vitest@2.1.9(@types/node@22.20.8))
+      typescript:
+        specifier: ^5.7.3
+        version: 5.9.3
+      vitest:
+        specifier: ^2.1.8
+        version: 2.1.9(@types/node@22.20.8)
+
   packages/core:
     dependencies:
       js-yaml:

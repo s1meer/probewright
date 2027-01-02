@@ -339,6 +339,16 @@ export const RULE_REGISTRY: Record<string, RuleChecker> = {
   },
 };
 
+// A snapshot of the production rule names, taken once at module load —
+// callers (e.g. the CLI) that need to validate a .qa.md file's `rule:`
+// lines via parseQaFile's `knownRuleNames` option should use this
+// rather than hardcoding a list that drifts from RULE_REGISTRY. Tests
+// that temporarily add/delete their own entries on RULE_REGISTRY do so
+// after this line runs, so they never leak into this set.
+export const KNOWN_RULE_NAMES: ReadonlySet<string> = new Set(
+  Object.keys(RULE_REGISTRY),
+);
+
 export async function runRule(
   rule: QaRule,
   ctx: CheckContext,
