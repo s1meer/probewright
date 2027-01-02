@@ -1,8 +1,15 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { main, type CliIO } from './cli.js';
+
+function closedStdin(): PassThrough {
+  const stream = new PassThrough();
+  stream.end();
+  return stream;
+}
 
 function collectingIO(): CliIO & { lines: string[]; errLines: string[] } {
   const lines: string[] = [];
@@ -62,11 +69,16 @@ describe('main', () => {
     expect(io.errLines.join('')).toContain('Unknown command "bogus"');
   });
 
-  it('rejects no command at all', async () => {
+  it('launches interactive mode on no args at all, not "unknown command"', async () => {
     const io = collectingIO();
-    const code = await main([], io, cwd);
+    const code = await main([], io, cwd, closedStdin());
+    // Closed stdin means the interactive mode's first question gets an
+    // empty answer immediately — this only asserts that empty argv
+    // reaches runInteractive at all, not any deeper interactive
+    // behavior (covered by interactive.test.ts).
     expect(code).toBe(1);
-    expect(io.errLines.join('')).toContain('Unknown command ""');
+    expect(io.errLines.join('')).not.toContain('Unknown command');
+    expect(io.errLines.join('')).toContain('expected "new" or "existing"');
   });
 
   it('rejects "run" with no directory argument', async () => {

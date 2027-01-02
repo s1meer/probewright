@@ -1,6 +1,7 @@
 import { loadEnvLocal } from './loadEnv.js';
 import { runCommand } from './commands/run.js';
 import { initCommand } from './commands/init.js';
+import { runInteractive } from './commands/interactive.js';
 import { CLI_VERSION, USAGE } from './help.js';
 
 export interface CliIO {
@@ -69,7 +70,12 @@ export async function main(
   argv: string[],
   io: CliIO,
   cwd: string,
+  stdin: NodeJS.ReadableStream = process.stdin,
 ): Promise<number> {
+  if (argv.length === 0) {
+    return runInteractive({ cwd, io, stdin });
+  }
+
   const [command, ...rest] = argv;
 
   if (command === '--help' || command === '-h') {
