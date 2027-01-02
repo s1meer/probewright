@@ -1,12 +1,15 @@
 import type { Action, BatchResult, QaConfig } from '@probewright/core';
 import { OffScopeRequestError } from './errors.js';
 import { gateBatch } from './gate.js';
-import { writeTrace } from './trace.js';
+import { writeTrace, type TraceSubresourceHit } from './trace.js';
 
 export type LaunchBrowser = (
   config: QaConfig,
   actions: Action[],
-) => Promise<{ warnings: string[] }>;
+) => Promise<{
+  warnings: string[];
+  subresourceHosts?: TraceSubresourceHit[];
+}>;
 
 export interface RunBatchOptions {
   actions: Action[];
@@ -17,7 +20,12 @@ export interface RunBatchOptions {
 
 export type RunBatchResult =
   | { status: 'refused'; index: number; reason: string; tracePath: string }
-  | { status: 'accepted'; tracePath: string; warnings?: string[] };
+  | {
+      status: 'accepted';
+      tracePath: string;
+      warnings?: string[];
+      subresourceHosts?: TraceSubresourceHit[];
+    };
 
 export async function runBatch(
   options: RunBatchOptions,
@@ -54,8 +62,12 @@ export async function runBatch(
 
   const tracePath = await writeTrace(traceDir, { batch: 'accepted' });
   let warnings: string[] = [];
+  let subresourceHosts: TraceSubresourceHit[] = [];
   try {
-    ({ warnings } = await options.launchBrowser(config, actions));
+    ({ warnings, subresourceHosts = [] } = await options.launchBrowser(
+      config,
+      actions,
+    ));
   } catch (error) {
     if (error instanceof OffScopeRequestError) {
       try {
@@ -71,11 +83,15 @@ export async function runBatch(
     }
     throw error;
   }
-  if (warnings.length > 0) {
+  if (warnings.length > 0 || subresourceHosts.length > 0) {
     // Rewrite rather than append — writeTrace always replaces the whole
     // file, same as the refused-path rewrite above.
-    await writeTrace(traceDir, { batch: 'accepted', warnings });
-    return { status: 'accepted', tracePath, warnings };
+    const extra = {
+      ...(warnings.length > 0 ? { warnings } : {}),
+      ...(subresourceHosts.length > 0 ? { subresourceHosts } : {}),
+    };
+    await writeTrace(traceDir, { batch: 'accepted', ...extra });
+    return { status: 'accepted', tracePath, ...extra };
   }
   return { status: 'accepted', tracePath };
 }

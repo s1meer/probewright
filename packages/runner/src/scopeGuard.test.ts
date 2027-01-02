@@ -552,4 +552,24 @@ describe('installScopeGuard: subresourceHosts (Week 5 Round 3a)', () => {
     expect(route.abort).toHaveBeenCalledWith('blockedbyclient');
     expect(route.fulfill).not.toHaveBeenCalled();
   });
+
+  it('fulfills a GET script that redirects from one subresourceHosts host to another', async () => {
+    const otherCdnHost = 'cdn2.example.test';
+    const routeHandler = await loadGuard([cdnHost, otherCdnHost]);
+    const route = makeRoute({
+      status: 302,
+      headers: { location: `https://${otherCdnHost}/asset.js` },
+    });
+
+    await routeHandler(
+      route,
+      makeRequest(`https://${cdnHost}/asset.js`, {
+        method: 'GET',
+        resourceType: 'script',
+      }),
+    );
+
+    expect(route.fetch).toHaveBeenCalledWith({ maxRedirects: 0 });
+    await expectFulfilledWithPeek(route);
+  });
 });

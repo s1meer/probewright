@@ -239,6 +239,20 @@ export function classifyFrameNavigation(
   return isMainFrame ? { kind: 'violation', url } : { kind: 'warning', url };
 }
 
+export interface SubresourceHit {
+  host: string;
+  count: number;
+}
+
+// Sorted by host for a deterministic trace.json across runs.
+function subresourceHitsToArray(
+  hits: ReadonlyMap<string, number>,
+): SubresourceHit[] {
+  return [...hits.entries()]
+    .map(([host, count]) => ({ host, count }))
+    .sort((a, b) => a.host.localeCompare(b.host));
+}
+
 interface ScopeGuard {
   // Resolves once the route handler is actually registered — callers
   // should await this before considering the session ready, otherwise
@@ -252,6 +266,12 @@ interface ScopeGuard {
   // session's life, so callers can read it at any point, including after
   // the session has closed.
   warnings: string[];
+  // Every subresourceHosts host actually contacted this session, with a
+  // running request count — so trace.json shows exactly what a page
+  // pulled in via the subresource allowance, and an unexpected host
+  // stands out immediately (Week 5 Round 3a). Same Map reference
+  // throughout the session's life, like warnings above.
+  subresourceHits: Map<string, number>;
 }
 
 function installScopeGuard(
@@ -264,6 +284,11 @@ function installScopeGuard(
   });
   let reported = false;
   const warnings: string[] = [];
+  const subresourceHits = new Map<string, number>();
+
+  function recordSubresourceHit(host: string): void {
+    subresourceHits.set(host, (subresourceHits.get(host) ?? 0) + 1);
+  }
 
   function isHttpUrl(raw: string): URL | undefined {
     try {
@@ -339,18 +364,20 @@ function installScopeGuard(
         await route.continue();
         return;
       }
-      if (
-        classifyRequest(
-          requestUrl.toString(),
-          request.method(),
-          request.resourceType(),
-          config.scope.allowedHosts,
-          config.scope.subresourceHosts,
-        ) === 'violation'
-      ) {
+      const classification = classifyRequest(
+        requestUrl.toString(),
+        request.method(),
+        request.resourceType(),
+        config.scope.allowedHosts,
+        config.scope.subresourceHosts,
+      );
+      if (classification === 'violation') {
         reportViolation(requestUrl.toString());
         await route.abort('blockedbyclient');
         return;
+      }
+      if (classification === 'allowed-subresource') {
+        recordSubresourceHit(requestUrl.hostname);
       }
       // One unified path for every method: peek once without following
       // redirects, then either block an off-scope redirect target or hand
@@ -387,22 +414,25 @@ function installScopeGuard(
           return;
         }
         const target = isHttpUrl(resolvedLocation.toString());
-        if (
-          target &&
-          classifyRequest(
+        if (target) {
+          const targetClassification = classifyRequest(
             target.toString(),
             request.method(),
             request.resourceType(),
             config.scope.allowedHosts,
             config.scope.subresourceHosts,
-          ) === 'violation'
-        ) {
-          // The request to the in-scope URL already happened once as part
-          // of this peek; we prevent the browser from following to the
-          // off-scope host.
-          reportViolation(target.toString());
-          await route.abort('blockedbyclient');
-          return;
+          );
+          if (targetClassification === 'violation') {
+            // The request to the in-scope URL already happened once as
+            // part of this peek; we prevent the browser from following
+            // to the off-scope host.
+            reportViolation(target.toString());
+            await route.abort('blockedbyclient');
+            return;
+          }
+          if (targetClassification === 'allowed-subresource') {
+            recordSubresourceHit(target.hostname);
+          }
         }
         // 307/308 preserve the original method and body on the follow-up
         // request, unlike 301/302/303 (which downgrade to GET). A target
@@ -435,12 +465,18 @@ function installScopeGuard(
     }
   });
 
-  return { ready: routeRegistered.then(() => {}), violation, warnings };
+  return {
+    ready: routeRegistered.then(() => {}),
+    violation,
+    warnings,
+    subresourceHits,
+  };
 }
 
 export interface ScopedSession {
   readonly page: Page;
   readonly warnings: readonly string[];
+  readonly subresourceHits: ReadonlyMap<string, number>;
   runAction(action: Action): Promise<void>;
   close(): Promise<void>;
 }
@@ -456,7 +492,10 @@ export async function openScopedSession(
   const browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ serviceWorkers: 'block' });
   const page = await context.newPage();
-  const { ready, violation, warnings } = installScopeGuard(context, config);
+  const { ready, violation, warnings, subresourceHits } = installScopeGuard(
+    context,
+    config,
+  );
   violation.catch(() => {
     // Ensure `violation` always has a handler attached immediately, even
     // if no action is ever run on this session (e.g. an empty batch) —
@@ -475,6 +514,7 @@ export async function openScopedSession(
   return {
     page,
     warnings,
+    subresourceHits,
     async runAction(action) {
       const actionPromise = runOneAction(page, action, config, extracted);
       actionPromise.catch(() => {
@@ -499,5 +539,8 @@ export const launchBrowser: LaunchBrowser = async (config, actions) => {
   } finally {
     await session.close();
   }
-  return { warnings: [...session.warnings] };
+  return {
+    warnings: [...session.warnings],
+    subresourceHosts: subresourceHitsToArray(session.subresourceHits),
+  };
 };
