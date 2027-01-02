@@ -151,6 +151,14 @@ async function handleSlashCommand(
     case '/budget':
       io.stdout(formatBudgetLine(state.config));
       return false;
+    case '/agent':
+      // Registered on purpose, not a stub of anything: the autonomous
+      // agent (packages/runner/src/agent/) doesn't have a scan/emit
+      // entry point yet — R2 (worker roles) and R3 (emit + a
+      // probewright scan CLI) land in later rounds. This just names
+      // that, so /agent isn't "Unknown command" in the meantime.
+      io.stdout('autonomous scan arrives after agent R3\n');
+      return false;
     case '/runs':
       handleRunsCommand(state, io);
       return false;

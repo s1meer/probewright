@@ -223,6 +223,23 @@ describe('runReplSession', () => {
     });
   });
 
+  describe('/agent', () => {
+    it('prints the fixed not-yet-available message and keeps the session open', async () => {
+      const io = collectingIO();
+      const stdin = scriptedStdin(['/agent', '/exit']);
+
+      const code = await runReplSession(baseOptions(io, stdin));
+
+      expect(code).toBe(0);
+      expect(io.lines.join('')).toContain(
+        'autonomous scan arrives after agent R3',
+      );
+      // No stub logic: nothing in errLines (no attempted/failed scan),
+      // and no run recorded.
+      expect(io.errLines.join('')).toEqual('');
+    });
+  });
+
   describe('/budget', () => {
     it('prints the current target budgets', async () => {
       const io = collectingIO();
