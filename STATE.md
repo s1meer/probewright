@@ -837,5 +837,78 @@ allows without blocking anything tagged already.
 
 `v0.0.4`: tagging next, per that explicit call.
 
+## Week 5 — scope hardening, assertion engine, fee-matches, first live PASS
+
+Ten-plus rounds, each its own branch merged `--no-ff` to `main` with CI
+green on the merge commit:
+
+- **Round 1**: closed the three buffer items carried over from the
+  Week 4 review — a malformed `Location` header no longer hangs the
+  scope guard, an off-scope iframe navigation now pushes a warning
+  into the existing `warnings` array (no new trace schema field), and
+  `driveQaTest` fails fast with a clear config error when `maxCostUsd`
+  is set but the planner's per-token prices are missing, before the
+  first paid call rather than after.
+- **Secrets scan**: read-only `gitleaks`/history grep across all
+  branches and tags — clean. `.env.local` and `review/` confirmed
+  never committed.
+- **Round 2**: first live config against `sameerray.com.np` —
+  discovery, `allowedHosts`, and the first `.qa.md` test files for the
+  real site, model not yet run.
+- **Round 3a**: `subresourceHosts` — an exact-hostname, GET-only,
+  static-asset-only allowlist (script/stylesheet/font/image/media)
+  for CDN/font/video hosts, deliberately kept separate from
+  `allowedHosts` so it can never be navigated to or scanned.
+- **Round 3b**: first live model run against the real site (Gemini,
+  the user's own key) — surfaced a false-positive caused by
+  id-only element collection.
+- **Round 3c**: role-based element collection (not just `id`) fixes
+  that false positive architecturally; added a post-click hash check,
+  a `status` field UNVERIFIED-until-`Expect`, and a demo-app id-less
+  nav anchor + integration test proving it against a real click.
+- **Round 3d**: `target="_blank"` nav clicks now fail with a specific
+  "opened a new tab" message instead of being misread as a scope
+  violation; `getPartialUsage` lets a caller see token/cost usage even
+  when `driveQaTest` throws.
+- **Round 4**: restored the `maxCostUsd`/`maxTokensPerRun` budget
+  check, narrowed to its own `TokenAndCostBudgetContext`.
+- **Round 5a** (+ follow-up): the deterministic assertion engine —
+  `Expect:`/`rule:` lines resolve to one of a small set of
+  code-executed checks (`title-equals`, `text-visible`, `text-hidden`,
+  `url-matches`, `value-equals`, `element-count`) via plain pattern
+  matching, zero model involvement in pass/fail; negated/hedged
+  phrasing ("no longer shows", "is absent") maps to the negated check
+  instead of accidentally matching the positive one; anything
+  unmappable stays `UNVERIFIED` with a reason, never guessed as
+  `PASS`. Rerun of `home.qa.md` against the live site under this new
+  engine.
+- **Round 5b** (this round, branch `day/2027-01-02-week5-r5b`, 3
+  commits, CI green after each, merged `--no-ff`):
+  1. `fee-matches` wired into `RULE_REGISTRY` — reads the DOM element
+     containing "Fee:", parses it to integer cents (never a float),
+     compares against the rule's `expected` argument with zero
+     tolerance. FAIL always carries expected vs actual; unparseable
+     DOM text fails with the raw text, never `PASS`.
+  2. Unit tests for the exact-decimal parser: exact match, off by
+     0.01, off by 1, `"Rs 1,200.00"`, `"$1,200"`, rejecting the
+     ambiguous `"1.200,00"` European format, empty string,
+     non-numeric text, an invalid comma grouping, and over-precise
+     decimals.
+  3. The `PLAN.md` done-when test: `examples/quote-fee.qa.md` drives a
+     real login → quote → review flow against the demo-app server.
+     Three states run in CI with the fake adapter, no live model:
+     amount 100 matches the real calculated fee (PASS), amount 140
+     makes the real, unmodified `calculateFee()` return $1 more than
+     the asserted `expectedFee` (FAIL, expected vs actual shown), then
+     amount 100 again (PASS) — the fee test fails when the real fee
+     changes by a dollar and passes again once it's reverted, through
+     the actual fee calculation, not a rigged fixture.
+
+**Week 5 "done when," literally**: "the fee test fails after you
+change the demo app's Review fee by 1, and passes when you change it
+back." Met — `examples/quote-fee.qa.md` demonstrates exactly this,
+driven three times in CI (states 1–3 above), all against the real
+`calculateFee`/`renderReviewPage` code, fake adapter only.
+
 See `PLAN.md` for the full 10-week schedule, `AGENTS.md` for the team
 setup, and `JOURNAL.md` for day-by-day detail.
