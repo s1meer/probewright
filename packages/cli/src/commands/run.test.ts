@@ -561,4 +561,112 @@ describe('runCommand', () => {
     },
     TIMEOUT_MS,
   );
+
+  it(
+    'drives every *.qa.md file in the directory, in sorted order, and exits non-zero if any one of them FAILs',
+    async () => {
+      writeConfig(dir, `http://127.0.0.1:${port}`);
+      writeFileSync(
+        join(dir, 'b-fail.qa.md'),
+        [
+          '---',
+          'baseUrl: https://app.example.com',
+          'authorizedBy: s1meer',
+          '---',
+          '## Wrong title expectation',
+          '',
+          '1. Navigate to /nav-anchors',
+          'Expect: the page title is "Wrong Title"',
+          '',
+        ].join('\n'),
+      );
+      writeFileSync(
+        join(dir, 'a-pass.qa.md'),
+        [
+          '---',
+          'baseUrl: https://app.example.com',
+          'authorizedBy: s1meer',
+          '---',
+          '## Nav anchors page loads',
+          '',
+          '1. Navigate to /nav-anchors',
+          'Expect: the page title is "Nav anchors"',
+          '',
+        ].join('\n'),
+      );
+
+      const io = collectingIO();
+      const code = await runCommand(dir, {}, io);
+
+      expect(code).toBe(1);
+      const output = io.lines.join('');
+      expect(output).toContain('a-pass.qa.md');
+      expect(output).toContain('b-fail.qa.md');
+      // Sorted order: a-pass.qa.md's own PASS line appears before
+      // b-fail.qa.md's FAIL line, even though b-fail.qa.md was written
+      // to disk first.
+      expect(output.indexOf('a-pass.qa.md')).toBeLessThan(
+        output.indexOf('b-fail.qa.md'),
+      );
+      expect(output).toContain('PASS');
+      expect(output).toContain('FAIL');
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'writes every driven test into results.json, not just the last one',
+    async () => {
+      writeConfig(dir, `http://127.0.0.1:${port}`);
+      writeFileSync(
+        join(dir, 'one.qa.md'),
+        [
+          '---',
+          'baseUrl: https://app.example.com',
+          'authorizedBy: s1meer',
+          '---',
+          '## First',
+          '',
+          '1. Navigate to /nav-anchors',
+          'Expect: the page title is "Nav anchors"',
+          '',
+        ].join('\n'),
+      );
+      writeFileSync(
+        join(dir, 'two.qa.md'),
+        [
+          '---',
+          'baseUrl: https://app.example.com',
+          'authorizedBy: s1meer',
+          '---',
+          '## Second',
+          '',
+          '1. Navigate to /nav-anchors',
+          'Expect: the page title is "Nav anchors"',
+          '',
+        ].join('\n'),
+      );
+
+      const outDir = mkdtempSync(join(tmpdir(), 'probewright-out-multi-'));
+      try {
+        const io = collectingIO();
+        await runCommand(dir, { out: outDir }, io);
+        const written = JSON.parse(
+          readFileSync(join(outDir, 'results.json'), 'utf8'),
+        );
+        expect(written.summaries).toHaveLength(2);
+        expect(
+          written.summaries.map((s: { title: string }) => s.title),
+        ).toEqual(['First', 'Second']);
+        expect(
+          written.summaries.every(
+            (s: { status: string }) => s.status === 'PASS',
+          ),
+        ).toBe(true);
+      } finally {
+        rmSync(outDir, { recursive: true, force: true });
+      }
+    },
+    TIMEOUT_MS,
+  );
 });
