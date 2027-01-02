@@ -1,3 +1,4 @@
+import * as crypto from 'node:crypto';
 import * as http from 'node:http';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseQaConfig, type Action, type QaConfig } from '@probewright/core';
@@ -6,8 +7,8 @@ import { createRunBoard } from './board.js';
 import { runAuthzWorker } from './authz.js';
 
 const TIMEOUT_MS = 30_000;
-const passwordA = 'password-for-alice';
-const passwordB = 'password-for-mallory';
+const passwordA = crypto.randomUUID();
+const passwordB = crypto.randomUUID();
 const userA = 'alice@example.com';
 const userB = 'mallory@example.com';
 
@@ -104,7 +105,7 @@ describe('runAuthzWorker (against @probewright/demo-app)', () => {
             { kind: 'navigate', url: `http://127.0.0.1:${port}/history` },
           ],
         },
-        { qaConfig: config, board },
+        { qaConfig: config, board, readOnly: false },
       );
 
       expect(result.status).toBe('FAIL');
@@ -135,7 +136,7 @@ describe('runAuthzWorker (against @probewright/demo-app)', () => {
             { kind: 'navigate', url: `http://127.0.0.1:${port}/dashboard` },
           ],
         },
-        { qaConfig: config, board },
+        { qaConfig: config, board, readOnly: false },
       );
 
       expect(result.status).toBe('PASS');
@@ -159,7 +160,7 @@ describe('runAuthzWorker (against @probewright/demo-app)', () => {
           extractMarker: extractQuoteId,
           replayActions: loginActions(port, userB, passwordB),
         },
-        { qaConfig: config, board },
+        { qaConfig: config, board, readOnly: false },
       );
 
       expect(result.status).toBe('UNVERIFIED');
@@ -182,8 +183,102 @@ describe('runAuthzWorker (against @probewright/demo-app)', () => {
           extractMarker: extractQuoteId,
           replayActions: [{ kind: 'navigate', url: 'https://evil.example/' }],
         },
-        { qaConfig: config, board },
+        { qaConfig: config, board, readOnly: false },
       ),
     ).rejects.toThrow(/off-scope navigate/);
   });
+
+  it('refuses to run under a read-only context — never opens a session at all', async () => {
+    const config = configFor(port);
+    const board = createRunBoard();
+
+    await expect(
+      runAuthzWorker(
+        {
+          createResourceActions: loginActions(port, userA, passwordA),
+          markerSelector: '#confirmation-message',
+          extractMarker: extractQuoteId,
+          replayActions: loginActions(port, userB, passwordB),
+        },
+        { qaConfig: config, board, readOnly: true },
+      ),
+    ).rejects.toThrow(/read-only/);
+    expect(board.checks).toHaveLength(0);
+  });
+
+  it('refuses a replayActions script longer than maxStepsPerRun, atomically, before opening any session', async () => {
+    const config = configFor(port); // maxStepsPerRun: 40
+    const board = createRunBoard();
+    const tooMany = Array.from({ length: 41 }, () => ({
+      kind: 'navigate' as const,
+      url: `http://127.0.0.1:${port}/login`,
+    }));
+
+    await expect(
+      runAuthzWorker(
+        {
+          createResourceActions: loginActions(port, userA, passwordA),
+          markerSelector: '#confirmation-message',
+          extractMarker: extractQuoteId,
+          replayActions: tooMany,
+        },
+        { qaConfig: config, board, readOnly: false },
+      ),
+    ).rejects.toThrow(/exceeding maxStepsPerRun/);
+    expect(board.checks).toHaveLength(0);
+  });
+
+  it(
+    "UNVERIFIED (never PASS) when user B's replay never actually authenticates — a wrong password bounces B back to /login, not /history",
+    async () => {
+      const config = configFor(port);
+      const board = createRunBoard();
+
+      const result = await runAuthzWorker(
+        {
+          createResourceActions: confirmQuoteAsAActions(port),
+          markerSelector: '#confirmation-message',
+          extractMarker: extractQuoteId,
+          replayActions: [
+            ...loginActions(port, userB, `${passwordB}-wrong`),
+            { kind: 'navigate', url: `http://127.0.0.1:${port}/history` },
+          ],
+        },
+        { qaConfig: config, board, readOnly: false },
+      );
+
+      expect(result.status).toBe('UNVERIFIED');
+      expect(board.checks).toHaveLength(1);
+      expect(board.checks[0]).toMatchObject({
+        status: 'UNVERIFIED',
+        reason: expect.stringContaining('never reached'),
+      });
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'skips the positive-control check when replayActions contains no navigate at all',
+    async () => {
+      const config = configFor(port);
+      const board = createRunBoard();
+
+      const result = await runAuthzWorker(
+        {
+          createResourceActions: confirmQuoteAsAActions(port),
+          markerSelector: '#confirmation-message',
+          extractMarker: extractQuoteId,
+          // No navigate anywhere in this list — lastNavigateUrl finds
+          // none, so there's no expected URL to hold the replay to;
+          // it's judged on content alone, same as before this round's
+          // positive-control check existed.
+          replayActions: [{ kind: 'wait', for: 'network-idle' }],
+        },
+        { qaConfig: config, board, readOnly: false },
+      );
+
+      expect(result.status).toBe('PASS');
+    },
+    TIMEOUT_MS,
+  );
 });

@@ -87,6 +87,7 @@ describe('runFlowWorker (against @probewright/demo-app)', () => {
       const autonomousConfig: AutonomousConfig = {
         qaConfig: config,
         model: createFakeAdapter(),
+        readOnly: false,
       };
 
       const [result] = await runWorkerPool<FlowWorkerResult>(
@@ -117,6 +118,7 @@ describe('runFlowWorker (against @probewright/demo-app)', () => {
       const autonomousConfig: AutonomousConfig = {
         qaConfig: config,
         model: createFakeAdapter(),
+        readOnly: false,
       };
 
       const [result] = await runWorkerPool<FlowWorkerResult>(
@@ -135,6 +137,36 @@ describe('runFlowWorker (against @probewright/demo-app)', () => {
   );
 
   it(
+    'refuses to run under a read-only pool (the default) — never submits the login form at all',
+    async () => {
+      vi.stubEnv('LOGIN_PASSWORD', testPassword);
+      const config = configFor(port);
+      const qaFile = parseQaFile(LOGIN_FLOW_QA_MD, {
+        knownRuleNames: KNOWN_RULE_NAMES,
+      });
+      const board = createRunBoard();
+      // No readOnly set at all: runWorkerPool defaults it to true.
+      const autonomousConfig: AutonomousConfig = {
+        qaConfig: config,
+        model: createFakeAdapter(),
+      };
+
+      const [result] = await runWorkerPool<FlowWorkerResult>(
+        [(ctx) => runFlowWorker(qaFile.tests[0]!, qaFile.frontMatter, ctx)],
+        autonomousConfig,
+        board,
+      );
+
+      expect(result).toMatchObject({ ok: false });
+      expect((result as { ok: false; error: string }).error).toContain(
+        'read-only',
+      );
+      expect(board.checks).toHaveLength(0);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
     "bounds itself by maxStepsPerAgent — a ceiling too low for this flow's own model calls throws, independent of the shared pool budget",
     async () => {
       vi.stubEnv('LOGIN_PASSWORD', testPassword);
@@ -147,6 +179,7 @@ describe('runFlowWorker (against @probewright/demo-app)', () => {
         qaConfig: config,
         model: createFakeAdapter(),
         maxStepsPerAgent: 1,
+        readOnly: false,
       };
 
       const [result] = await runWorkerPool<FlowWorkerResult>(

@@ -2,20 +2,46 @@ import { hostAllowed, type Action, type QaRule } from '@probewright/core';
 import { openScopedSession } from '../browser.js';
 import { runRule, type CheckContext, type CheckRecord } from '../assertions.js';
 import { computeStatus, type DriveTestStatus } from '../driveTest.js';
-import type { WorkerBoardContext } from './types.js';
+import { redactKnownSecrets } from '../textHelpers.js';
+import {
+  assertWithinStepBudget,
+  assertWriteAllowed,
+  type WorkerBoardContext,
+} from './types.js';
 
 // Validates every navigate action's host up front, atomically — nothing
 // runs at all if any one of them is off-scope. Deliberately not
 // checkBatch (and its maxActionsPerBatch cap): that cap bounds how many
 // actions an untrusted single model call may propose at once, which has
 // nothing to do with how many already-reviewed, worker-authored steps a
-// deterministic setup/replay script may contain.
+// deterministic setup/replay script may contain (assertWithinStepBudget
+// below covers that instead, against maxStepsPerRun).
 function assertActionsInScope(actions: Action[], allowedHosts: string[]): void {
   for (const action of actions) {
     if (action.kind === 'navigate' && !hostAllowed(action.url, allowedHosts)) {
       throw new Error(`off-scope navigate in worker script: ${action.url}`);
     }
   }
+}
+
+// assertions.ts's runRule copies a checker's expected/actual verbatim —
+// correct for the one registered checker today (fee-matches, which only
+// ever reads a page's publicly-visible fee text), but this worker's own
+// caller may pass secretNames for a future rule that does touch one.
+// Redacting defensively here, the same way executeDeterministicCheck
+// already does for every Expect: outcome, costs nothing when there's
+// nothing to redact and closes the gap if that ever changes.
+function redactCheck(check: CheckRecord, secretNames: string[]): CheckRecord {
+  if (secretNames.length === 0) return check;
+  return {
+    ...check,
+    ...(check.expected !== undefined
+      ? { expected: redactKnownSecrets(check.expected, secretNames) }
+      : {}),
+    ...(check.actual !== undefined
+      ? { actual: redactKnownSecrets(check.actual, secretNames) }
+      : {}),
+  };
 }
 
 export interface LogicWorkerOptions {
@@ -43,8 +69,15 @@ export async function runLogicWorker(
   options: LogicWorkerOptions,
   ctx: WorkerBoardContext,
 ): Promise<LogicWorkerResult> {
+  assertWriteAllowed(ctx, 'logic');
+  assertWithinStepBudget(
+    options.setupActions.length,
+    ctx.qaConfig,
+    "logic worker's setupActions",
+  );
   assertActionsInScope(options.setupActions, ctx.qaConfig.scope.allowedHosts);
 
+  const secretNames = options.secretNames ?? [];
   const session = await openScopedSession(ctx.qaConfig);
   try {
     for (const action of options.setupActions) {
@@ -54,11 +87,11 @@ export async function runLogicWorker(
     const checkCtx: CheckContext = {
       page: session.page,
       extracted: session.extracted,
-      secretNames: options.secretNames ?? [],
+      secretNames,
     };
     const checks: CheckRecord[] = [];
     for (const rule of options.rules) {
-      const check = await runRule(rule, checkCtx);
+      const check = redactCheck(await runRule(rule, checkCtx), secretNames);
       ctx.board.recordCheck(check);
       checks.push(check);
     }

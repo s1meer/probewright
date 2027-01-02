@@ -2,7 +2,11 @@ import { hostAllowed, type Action } from '@probewright/core';
 import { openScopedSession } from '../browser.js';
 import type { CheckRecord } from '../assertions.js';
 import type { DriveTestStatus } from '../driveTest.js';
-import type { WorkerBoardContext } from './types.js';
+import {
+  assertWithinStepBudget,
+  assertWriteAllowed,
+  type WorkerBoardContext,
+} from './types.js';
 
 const NOT_FROM_A_SCRIPT = 0;
 const SOURCE_TEXT = 'authz: cross-user GET replay (IDOR)';
@@ -12,13 +16,26 @@ const SOURCE_TEXT = 'authz: cross-user GET replay (IDOR)';
 // checkBatch (and its maxActionsPerBatch cap): that cap bounds how many
 // actions an untrusted single model call may propose at once, which has
 // nothing to do with how many already-reviewed, worker-authored steps a
-// deterministic setup/replay script may contain.
+// deterministic setup/replay script may contain (assertWithinStepBudget
+// below covers that instead, against maxStepsPerRun).
 function assertActionsInScope(actions: Action[], allowedHosts: string[]): void {
   for (const action of actions) {
     if (action.kind === 'navigate' && !hostAllowed(action.url, allowedHosts)) {
       throw new Error(`off-scope navigate in worker script: ${action.url}`);
     }
   }
+}
+
+// The URL a replay script's last navigate targets — used as the
+// positive-control check: if user B's session doesn't actually end up
+// there (e.g. a bad password bounced B back to /login), the marker's
+// absence from the page means nothing and must not be read as PASS.
+function lastNavigateUrl(actions: Action[]): string | undefined {
+  for (let i = actions.length - 1; i >= 0; i--) {
+    const action = actions[i]!;
+    if (action.kind === 'navigate') return action.url;
+  }
+  return undefined;
 }
 
 export interface AuthzWorkerOptions {
@@ -40,7 +57,12 @@ export interface AuthzWorkerOptions {
   // legitimately authenticated session, never user A's cookie reused
   // or forged — replaying the in-scope GET captured as user A (e.g.
   // log in as B, then navigate to the same listing URL A's own flow
-  // used) under B's own context.
+  // used) under B's own context. MUST end with an explicit navigate to
+  // the URL being checked for the leak, even if logging in would
+  // already redirect there on its own: the last navigate's url is
+  // also this worker's own positive-control check — if B's session
+  // doesn't actually end up there (wrong password, a redirect back to
+  // /login), that's reported as UNVERIFIED, never as a silent PASS.
   replayActions: Action[];
 }
 
@@ -57,10 +79,36 @@ export interface AuthzWorkerResult {
 // No fuzzing (the URL isn't guessed or varied, it's the exact one
 // captured from A's own flow) and no exploitation (nothing is written
 // on B's behalf; a leak is only ever read and reported).
+function unverified(
+  reason: string,
+  ctx: WorkerBoardContext,
+): AuthzWorkerResult {
+  const check: CheckRecord = {
+    kind: 'rule',
+    line: NOT_FROM_A_SCRIPT,
+    sourceText: SOURCE_TEXT,
+    status: 'UNVERIFIED',
+    reason,
+  };
+  ctx.board.recordCheck(check);
+  return { status: 'UNVERIFIED' };
+}
+
 export async function runAuthzWorker(
   options: AuthzWorkerOptions,
   ctx: WorkerBoardContext,
 ): Promise<AuthzWorkerResult> {
+  assertWriteAllowed(ctx, 'authz');
+  assertWithinStepBudget(
+    options.createResourceActions.length,
+    ctx.qaConfig,
+    "authz worker's createResourceActions",
+  );
+  assertWithinStepBudget(
+    options.replayActions.length,
+    ctx.qaConfig,
+    "authz worker's replayActions",
+  );
   assertActionsInScope(
     options.createResourceActions,
     ctx.qaConfig.scope.allowedHosts,
@@ -84,32 +132,45 @@ export async function runAuthzWorker(
       .first()
       .textContent({ timeout: 2000 })
       .catch(() => null);
-    marker = rawText ? options.extractMarker(rawText) : undefined;
+    // A blank marker ('' — e.g. extractMarker matched but captured
+    // nothing) is just as uncaptured as no marker at all: '' is a
+    // substring of every string, which would otherwise make the leak
+    // check below a guaranteed, meaningless FAIL.
+    const extracted = rawText ? options.extractMarker(rawText) : undefined;
+    marker = extracted ? extracted : undefined;
   } finally {
     await sessionA.close();
   }
 
   if (marker === undefined) {
-    const check: CheckRecord = {
-      kind: 'rule',
-      line: NOT_FROM_A_SCRIPT,
-      sourceText: SOURCE_TEXT,
-      status: 'UNVERIFIED',
-      reason: "could not capture a marker from user A's resource",
-    };
-    ctx.board.recordCheck(check);
-    return { status: 'UNVERIFIED' };
+    return unverified("could not capture a marker from user A's resource", ctx);
   }
 
   const sessionB = await openScopedSession(ctx.qaConfig);
   let replayedBody: string;
+  let replayedUrl: string;
   try {
     for (const action of options.replayActions) {
       await sessionB.runAction(action);
     }
     replayedBody = await sessionB.page.content();
+    replayedUrl = sessionB.page.url();
   } finally {
     await sessionB.close();
+  }
+
+  // Positive control: if B's own replay never actually reached the
+  // captured URL (a bad/missing password bounced B to /login, a
+  // redirect landed somewhere else), the marker's absence proves
+  // nothing — B never got far enough to leak or not leak it. Reporting
+  // PASS here would silently claim "no IDOR" for a replay that never
+  // ran at all.
+  const expectedUrl = lastNavigateUrl(options.replayActions);
+  if (expectedUrl !== undefined && replayedUrl !== expectedUrl) {
+    return unverified(
+      `user B's replay never reached ${expectedUrl} (ended at ${replayedUrl}) — cannot conclude anything about a leak`,
+      ctx,
+    );
   }
 
   const leaked = replayedBody.includes(marker);

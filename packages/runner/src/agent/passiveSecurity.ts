@@ -167,8 +167,19 @@ export async function runPassiveSecurityWorker(
     checks.push(checkCookieAttributes(cookie));
   }
 
-  const pageText = await session.page.content();
-  const reflectionCheck = checkSecretReflection(pageText, secrets);
+  // Checked against both the raw HTML and the rendered visible text: a
+  // secret placed in an attribute value only ever appears in the
+  // former, while one placed in ordinary text is HTML-escaped there
+  // (a value containing &, <, >, etc. would never match against
+  // page.content() alone) and only appears verbatim in the latter.
+  const pageHtml = await session.page.content();
+  const visibleText = await session.page
+    .evaluate(() => document.body.innerText)
+    .catch(() => '');
+  const reflectionCheck = checkSecretReflection(
+    `${pageHtml}\n${visibleText}`,
+    secrets,
+  );
   if (reflectionCheck !== undefined) checks.push(reflectionCheck);
 
   for (const check of checks) ctx.board.recordCheck(check);

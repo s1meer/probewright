@@ -51,12 +51,6 @@ function emptyUsageState(): DriveTestResult {
 // and every per-agent step ceiling is enforced the same way for every
 // task, regardless of what that task actually does with it.
 export interface WorkerContext extends WorkerBoardContext {
-  // Advisory at this layer — the pool has no generic notion of a
-  // "mutating action" to intercept, so it's on each task to check this
-  // before doing anything that writes to the target. Defaults to true;
-  // see agent/coordinator.ts's runWorkerPool for where that default is
-  // applied.
-  readonly readOnly: boolean;
   /** Throws once this task's own maxStepsPerAgent ceiling is used up —
    * independent of the pool-wide shared budget below. */
   callModel(request: ModelRequest): Promise<ModelReply>;

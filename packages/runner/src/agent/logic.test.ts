@@ -85,7 +85,7 @@ describe('runLogicWorker (against @probewright/demo-app)', () => {
             { name: 'fee-matches', args: { expected: '$2.50' }, line: 0 },
           ],
         },
-        { qaConfig: config, board },
+        { qaConfig: config, board, readOnly: false },
       );
 
       expect(result).toEqual({ status: 'PASS', checksRun: 1 });
@@ -109,7 +109,7 @@ describe('runLogicWorker (against @probewright/demo-app)', () => {
             { name: 'fee-matches', args: { expected: '$2.50' }, line: 0 },
           ],
         },
-        { qaConfig: config, board },
+        { qaConfig: config, board, readOnly: false },
       );
 
       expect(result.status).toBe('FAIL');
@@ -125,6 +125,38 @@ describe('runLogicWorker (against @probewright/demo-app)', () => {
   );
 
   it(
+    "redacts a rule checker's own FAIL output against any passed secretNames — defense in depth, even though fee-matches itself never touches one",
+    async () => {
+      // A contrived secret value that happens to collide with the real
+      // fee text below — proves redactCheck actually runs on a rule's
+      // expected/actual, not just on Expect: outcomes.
+      vi.stubEnv('A_SECRET', '$3.50');
+      setTestOnlyFeeBug(true);
+      const config = configFor(port);
+      const board = createRunBoard();
+
+      const result = await runLogicWorker(
+        {
+          setupActions: submitQuoteActions(port, '100'),
+          rules: [
+            { name: 'fee-matches', args: { expected: '$2.50' }, line: 0 },
+          ],
+          secretNames: ['A_SECRET'],
+        },
+        { qaConfig: config, board, readOnly: false },
+      );
+
+      expect(result.status).toBe('FAIL');
+      expect(board.checks[0]).toMatchObject({
+        status: 'FAIL',
+        actual: '<redacted>',
+      });
+      expect(JSON.stringify(board.checks)).not.toContain('$3.50');
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
     'an unregistered rule name stays UNVERIFIED, never guessed as PASS or FAIL',
     async () => {
       const config = configFor(port);
@@ -134,11 +166,18 @@ describe('runLogicWorker (against @probewright/demo-app)', () => {
         {
           setupActions: submitQuoteActions(port, '100'),
           rules: [{ name: 'no-such-rule', args: {}, line: 0 }],
+          // Exercises redactCheck with secretNames set against a check
+          // that has neither expected nor actual (an UNVERIFIED with
+          // just a reason) — both redaction branches must no-op, not
+          // throw on the missing fields.
+          secretNames: ['UNRELATED_SECRET'],
         },
-        { qaConfig: config, board },
+        { qaConfig: config, board, readOnly: false },
       );
 
       expect(result.status).toBe('UNVERIFIED');
+      expect(board.checks[0]).not.toHaveProperty('expected');
+      expect(board.checks[0]).not.toHaveProperty('actual');
     },
     TIMEOUT_MS,
   );
@@ -153,8 +192,38 @@ describe('runLogicWorker (against @probewright/demo-app)', () => {
           setupActions: [{ kind: 'navigate', url: 'https://evil.example/' }],
           rules: [],
         },
-        { qaConfig: config, board },
+        { qaConfig: config, board, readOnly: false },
       ),
     ).rejects.toThrow(/off-scope navigate/);
+  });
+
+  it('refuses to run under a read-only context — never opens a session at all', async () => {
+    const config = configFor(port);
+    const board = createRunBoard();
+
+    await expect(
+      runLogicWorker(
+        { setupActions: submitQuoteActions(port, '100'), rules: [] },
+        { qaConfig: config, board, readOnly: true },
+      ),
+    ).rejects.toThrow(/read-only/);
+    expect(board.checks).toHaveLength(0);
+  });
+
+  it('refuses a setup script longer than maxStepsPerRun, atomically, before opening a session', async () => {
+    const config = configFor(port); // maxStepsPerRun: 40
+    const board = createRunBoard();
+    const tooMany = Array.from({ length: 41 }, () => ({
+      kind: 'navigate' as const,
+      url: `http://127.0.0.1:${port}/login`,
+    }));
+
+    await expect(
+      runLogicWorker(
+        { setupActions: tooMany, rules: [] },
+        { qaConfig: config, board, readOnly: false },
+      ),
+    ).rejects.toThrow(/exceeding maxStepsPerRun/);
+    expect(board.checks).toHaveLength(0);
   });
 });

@@ -226,6 +226,7 @@ describe('runPassiveSecurityWorker (against @probewright/demo-app)', () => {
         const result = await runPassiveSecurityWorker(session, loginResponse, {
           qaConfig: config,
           board,
+          readOnly: true,
         });
 
         expect(result.status).toBe('FAIL');
@@ -267,7 +268,7 @@ describe('runPassiveSecurityWorker (against @probewright/demo-app)', () => {
         const result = await runPassiveSecurityWorker(
           session,
           undefined,
-          { qaConfig: config, board },
+          { qaConfig: config, board, readOnly: true },
           [{ name: 'LOGIN_BUTTON_TEXT', value: 'Log in' }],
         );
 
@@ -301,6 +302,7 @@ describe('runPassiveSecurityWorker (against @probewright/demo-app)', () => {
         await runPassiveSecurityWorker(session, undefined, {
           qaConfig: config,
           board,
+          readOnly: true,
         });
 
         expect(session.endpoints.length).toBe(endpointsBefore);

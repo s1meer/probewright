@@ -3,6 +3,7 @@ import { openScopedSession } from '../browser.js';
 import { driveQaTest, type DriveTestStatus } from '../driveTest.js';
 import type { ModelAdapter } from '../model/types.js';
 import type { WorkerContext } from './coordinator.js';
+import { assertWriteAllowed } from './types.js';
 
 export interface FlowWorkerResult {
   status: DriveTestStatus;
@@ -23,6 +24,12 @@ export async function runFlowWorker(
   frontMatter: Record<string, unknown>,
   ctx: WorkerContext,
 ): Promise<FlowWorkerResult> {
+  // A flow's steps are driven by the model, one at a time — there's no
+  // way to know up front whether any of them will submit a form, so
+  // (like logic/authz) this worker refuses outright under a read-only
+  // pool rather than trying to guess from the test's own text.
+  assertWriteAllowed(ctx, 'flow');
+
   const session = await openScopedSession(ctx.qaConfig);
   try {
     const model: ModelAdapter = {
