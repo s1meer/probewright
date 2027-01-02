@@ -155,6 +155,6 @@ describe('runLogicWorker (against @probewright/demo-app)', () => {
         },
         { qaConfig: config, board },
       ),
-    ).rejects.toThrow(/policy gate refused/);
+    ).rejects.toThrow(/off-scope navigate/);
   });
 });

@@ -1,16 +1,29 @@
-import { checkBatch, type Action, type QaRule } from '@probewright/core';
+import { hostAllowed, type Action, type QaRule } from '@probewright/core';
 import { openScopedSession } from '../browser.js';
 import { runRule, type CheckContext, type CheckRecord } from '../assertions.js';
 import { computeStatus, type DriveTestStatus } from '../driveTest.js';
 import type { WorkerBoardContext } from './types.js';
 
+// Validates every navigate action's host up front, atomically — nothing
+// runs at all if any one of them is off-scope. Deliberately not
+// checkBatch (and its maxActionsPerBatch cap): that cap bounds how many
+// actions an untrusted single model call may propose at once, which has
+// nothing to do with how many already-reviewed, worker-authored steps a
+// deterministic setup/replay script may contain.
+function assertActionsInScope(actions: Action[], allowedHosts: string[]): void {
+  for (const action of actions) {
+    if (action.kind === 'navigate' && !hostAllowed(action.url, allowedHosts)) {
+      throw new Error(`off-scope navigate in worker script: ${action.url}`);
+    }
+  }
+}
+
 export interface LogicWorkerOptions {
   // Deterministic, worker-authored steps to reach the page state a rule
   // needs (e.g. log in, submit a quote) — never model-proposed, so this
-  // worker makes zero model calls of its own and has nothing to bound
-  // against maxStepsPerAgent. Still gated through the same checkBatch
-  // every model-proposed batch goes through, for the same batch-size/
-  // off-allowlist guarantee, even though nothing here is model output.
+  // worker makes zero model calls of its own. Every navigate target is
+  // still checked against the target's own allowedHosts before any of
+  // them run (assertActionsInScope above).
   setupActions: Action[];
   rules: QaRule[];
   secretNames?: string[];
@@ -30,16 +43,7 @@ export async function runLogicWorker(
   options: LogicWorkerOptions,
   ctx: WorkerBoardContext,
 ): Promise<LogicWorkerResult> {
-  const gate = checkBatch(
-    options.setupActions,
-    ctx.qaConfig.scope.allowedHosts,
-    ctx.qaConfig.budgets.maxActionsPerBatch,
-  );
-  if (!gate.ok) {
-    throw new Error(
-      `policy gate refused the logic worker's setup: ${gate.reason}`,
-    );
-  }
+  assertActionsInScope(options.setupActions, ctx.qaConfig.scope.allowedHosts);
 
   const session = await openScopedSession(ctx.qaConfig);
   try {
