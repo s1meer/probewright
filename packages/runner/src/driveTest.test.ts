@@ -118,8 +118,12 @@ describe('driveQaTest', () => {
       // The real secret never reached the model: fakeAdapter only ever
       // sees secretNames, never a value, and the resolved real value only
       // existed inside driveTest's own process, never serialized anywhere.
-      // Every step ran, but Expect:/rule: lines still aren't executed
-      // this round — 'UNVERIFIED', not 'PASS' (Week 5 Round 3c).
+      // Every step ran and its Expect:/rule: lines were checked (Week 5
+      // Round 5a) — both Expects are free-form ("the dashboard page
+      // loads", "the welcome banner shows the signed-in email") with no
+      // deterministic mapping, and the rule has no registered checker,
+      // so every check is UNVERIFIED and so is the overall status —
+      // correctly, not a guessed 'PASS'.
       expect(result.status).toBe('UNVERIFIED');
     },
     TIMEOUT_MS,
@@ -1099,6 +1103,145 @@ describe('driveQaTest', () => {
     },
     TIMEOUT_MS,
   );
+
+  it(
+    'rolls Expect: outcomes up into state.checks and an overall FAIL status (Week 5 Round 5a)',
+    async () => {
+      await session.page.setContent('<title>Real Title</title>');
+
+      const test = {
+        title: 'checks rollup',
+        body: '',
+        steps: [
+          {
+            text: '1. Do nothing',
+            line: 1,
+            expects: [{ text: 'the page title is "Real Title"', line: 2 }],
+            rules: [],
+          },
+          {
+            text: '2. Do nothing again',
+            line: 3,
+            expects: [{ text: 'the page title is "Wrong Title"', line: 4 }],
+            rules: [{ name: 'fee-matches', args: {}, line: 5 }],
+          },
+        ],
+      };
+      const doNothingModel: ModelAdapter = {
+        async generate() {
+          return {
+            text: JSON.stringify({
+              kind: 'done',
+              verdict: 'pass',
+              reason: 'ok',
+            }),
+            usage: { inputTokens: 1, outputTokens: 1 },
+          };
+        },
+      };
+
+      const result = await driveQaTest({
+        test,
+        frontMatter: {},
+        config,
+        session,
+        model: doNothingModel,
+      });
+
+      expect(result.status).toBe('FAIL');
+      expect(result.checks).toEqual([
+        {
+          kind: 'expect',
+          line: 2,
+          sourceText: 'the page title is "Real Title"',
+          status: 'PASS',
+        },
+        {
+          kind: 'expect',
+          line: 4,
+          sourceText: 'the page title is "Wrong Title"',
+          status: 'FAIL',
+          expected: 'Wrong Title',
+          actual: 'Real Title',
+        },
+        {
+          kind: 'rule',
+          line: 5,
+          sourceText: 'fee-matches',
+          status: 'UNVERIFIED',
+          reason: 'no deterministic check registered for rule "fee-matches"',
+        },
+      ]);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'demo-app: one Expect passes, one fails on a wrong value, one unmappable line stays UNVERIFIED (Week 5 Round 5a)',
+    async () => {
+      const qaFile = parseQaFile(readLoginQaFile(), {
+        knownRuleNames: new Set(['credentials-not-logged']),
+      });
+      const loginTest = qaFile.tests[0]!;
+      const lastStep = loginTest.steps[3]!; // "Click the login button"
+      const test = {
+        ...loginTest,
+        steps: [
+          ...loginTest.steps.slice(0, 3),
+          {
+            ...lastStep,
+            // Isolated to just the three Expect lines this test is
+            // about — login.qa.md's own rule: line would otherwise add
+            // an incidental 4th (UNVERIFIED, no registered checker)
+            // check record.
+            rules: [],
+            expects: [
+              { text: `the page shows "Welcome, ${userEmail}"`, line: 100 },
+              {
+                text: 'the page shows "Welcome, bob@example.com"',
+                line: 101,
+              },
+              { text: 'the dashboard looks correct', line: 102 },
+            ],
+          },
+        ],
+      };
+
+      const result = await driveQaTest({
+        test,
+        frontMatter: qaFile.frontMatter,
+        config,
+        session,
+        model: fakeModel,
+      });
+
+      expect(result.status).toBe('FAIL');
+      expect(result.checks).toEqual([
+        {
+          kind: 'expect',
+          line: 100,
+          sourceText: `the page shows "Welcome, ${userEmail}"`,
+          status: 'PASS',
+        },
+        {
+          kind: 'expect',
+          line: 101,
+          sourceText: 'the page shows "Welcome, bob@example.com"',
+          status: 'FAIL',
+          expected: 'text visible: Welcome, bob@example.com',
+          actual: 'not visible (missing or hidden)',
+        },
+        {
+          kind: 'expect',
+          line: 102,
+          sourceText: 'the dashboard looks correct',
+          status: 'UNVERIFIED',
+          reason: 'no deterministic check for this phrasing',
+        },
+      ]);
+    },
+    TIMEOUT_MS,
+  );
 });
 
 describe('accessibleName', () => {
@@ -1193,6 +1336,7 @@ describe('checkTokenAndCostBudget (Week 5 Round 4)', () => {
       outputTokens: 0,
       costUsd: 0,
       warnings: [],
+      checks: [],
       ...overrides,
     };
   }
