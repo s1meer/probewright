@@ -1,6 +1,7 @@
 import * as http from 'node:http';
 import { URL } from 'node:url';
 import { getSession, readSessionId } from './session.js';
+import { setTestOnlyFeeBug } from './fee.js';
 import { handleLoginSubmit, renderLoginPage } from './pages/login.js';
 import { renderDashboardPage } from './pages/dashboard.js';
 import { handleQuoteSubmit, renderQuotePage } from './pages/quote.js';
@@ -10,6 +11,8 @@ import { renderNavLinkPage } from './pages/navLink.js';
 import { renderNavPopupPage } from './pages/navPopup.js';
 import { renderNavIframePage } from './pages/navIframe.js';
 import { renderNavAnchorsPage } from './pages/navAnchors.js';
+
+export { setTestOnlyFeeBug };
 
 export function createServer(): http.Server {
   return http.createServer((req, res) => {

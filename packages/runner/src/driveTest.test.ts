@@ -13,7 +13,7 @@ import {
   vi,
 } from 'vitest';
 import { parseQaConfig, parseQaFile, type QaConfig } from '@probewright/core';
-import { createServer } from '@probewright/demo-app';
+import { createServer, setTestOnlyFeeBug } from '@probewright/demo-app';
 import { openScopedSession, type ScopedSession } from './browser.js';
 import { OffScopeRequestError } from './errors.js';
 import {
@@ -96,6 +96,7 @@ describe('driveQaTest', () => {
     await session.close();
     await close(server);
     vi.unstubAllEnvs();
+    setTestOnlyFeeBug(false);
   }, TIMEOUT_MS);
 
   it(
@@ -1338,6 +1339,45 @@ describe('driveQaTest', () => {
       expect(result.status).toBe('PASS');
       expect(result.checks).toEqual([
         { kind: 'rule', line: 21, sourceText: 'fee-matches', status: 'PASS' },
+      ]);
+    },
+    TIMEOUT_MS,
+  );
+
+  // Same amount, same expectedFee — only calculateFee's own output
+  // changes, via the test-only flag (Week 5 Round 5c). Complements the
+  // three states above: those vary the input amount through the real,
+  // unmodified fee formula; this one perturbs the formula's own result
+  // directly, matching PLAN.md's literal wording ("change the demo
+  // app's Review fee by 1") even more closely.
+  it(
+    'PLAN.md done-when: fails when calculateFee itself is off by $1 (test-only flag), same .qa.md expected value',
+    async () => {
+      const qaFile = parseQaFile(readQuoteFeeQaFile(), {
+        knownRuleNames: new Set(['fee-matches']),
+      });
+      const test = qaFile.tests[0]!;
+
+      setTestOnlyFeeBug(true);
+
+      const result = await driveQaTest({
+        test,
+        frontMatter: qaFile.frontMatter,
+        config,
+        session,
+        model: fakeModel,
+      });
+
+      expect(result.status).toBe('FAIL');
+      expect(result.checks).toEqual([
+        {
+          kind: 'rule',
+          line: 21,
+          sourceText: 'fee-matches',
+          status: 'FAIL',
+          expected: '2.50',
+          actual: '$3.50',
+        },
       ]);
     },
     TIMEOUT_MS,

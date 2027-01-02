@@ -1,7 +1,11 @@
-import { describe, it, expect } from 'vitest';
-import { calculateFee } from './fee.js';
+import { afterEach, describe, it, expect } from 'vitest';
+import { calculateFee, setTestOnlyFeeBug } from './fee.js';
 
 describe('calculateFee', () => {
+  afterEach(() => {
+    setTestOnlyFeeBug(false);
+  });
+
   it('computes 2.5% of 100 as exactly 2.5', () => {
     expect(calculateFee(100)).toBe(2.5);
   });
@@ -31,5 +35,18 @@ describe('calculateFee', () => {
     expect(() => calculateFee(Number.NaN)).toThrow();
     expect(() => calculateFee(Number.POSITIVE_INFINITY)).toThrow();
     expect(() => calculateFee(Number.NEGATIVE_INFINITY)).toThrow();
+  });
+
+  it('setTestOnlyFeeBug(true) adds exactly one dollar to the real fee', () => {
+    expect(calculateFee(100)).toBe(2.5);
+    setTestOnlyFeeBug(true);
+    expect(calculateFee(100)).toBe(3.5);
+  });
+
+  it('setTestOnlyFeeBug(false) restores the real fee', () => {
+    setTestOnlyFeeBug(true);
+    expect(calculateFee(100)).toBe(3.5);
+    setTestOnlyFeeBug(false);
+    expect(calculateFee(100)).toBe(2.5);
   });
 });
