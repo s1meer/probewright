@@ -332,6 +332,66 @@ describe('runReplSession', () => {
     });
   });
 
+  describe('safety (item 5)', () => {
+    afterEach(() => {
+      delete process.env.PROBEWRIGHT_MODEL_API_KEY;
+    });
+
+    it('refuses a goal against a non-localhost target with a real model even when an API key is present — a key never authorizes a live run on its own', async () => {
+      process.env.PROBEWRIGHT_MODEL_API_KEY = 'present-but-irrelevant';
+      const io = collectingIO();
+      const config = fakeConfig({
+        baseUrl: 'http://example.invalid',
+        scope: {
+          allowedHosts: ['example.invalid'],
+          authorizedBy: 'tester',
+          subresourceHosts: [],
+        },
+        models: {
+          planner: { provider: 'anthropic', model: 'claude-sonnet-5' },
+          writer: { provider: 'anthropic', model: 'claude-sonnet-5' },
+          judge: { provider: 'anthropic', model: 'claude-sonnet-5' },
+        },
+      });
+      const stdin = scriptedStdin(['Navigate to /', '/exit']);
+
+      const code = await runReplSession(baseOptions(io, stdin, config));
+
+      expect(code).toBe(0);
+      expect(io.errLines.join('')).toContain('Refusing a live run');
+      expect(io.errLines.join('')).not.toContain(
+        'missing PROBEWRIGHT_MODEL_API_KEY',
+      );
+      // Refused before any result existed: no save offer, no run recorded.
+      expect(io.lines.join('')).not.toContain('Save as test?');
+    });
+
+    it('a target granted live once is never re-asked across multiple goal runs in the same session', async () => {
+      const io = collectingIO();
+      const config = fakeConfig({ baseUrl: 'http://127.0.0.1:1' });
+      const stdin = scriptedStdin([
+        'Navigate to /',
+        'n',
+        'Navigate to /',
+        'n',
+        '/exit',
+      ]);
+
+      await runReplSession({ ...baseOptions(io, stdin, config), live: true });
+
+      // Two goal runs, but the live-confirmation question itself
+      // ("Run live against this non-localhost target?") never
+      // appears — entering the target (not covered by this
+      // session-scoped helper) is the only place that ever asks it.
+      expect(io.lines.join('')).not.toContain(
+        'Run live against this non-localhost target?',
+      );
+      expect(io.lines.join('').match(/Using model: fake\/fake/g)).toHaveLength(
+        2,
+      );
+    });
+  });
+
   describe('/target', () => {
     let cwd: string;
 
