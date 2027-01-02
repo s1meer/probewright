@@ -1,5 +1,6 @@
 import { loadEnvLocal } from './loadEnv.js';
 import { runCommand } from './commands/run.js';
+import { initCommand } from './commands/init.js';
 import { CLI_VERSION, USAGE } from './help.js';
 
 export interface CliIO {
@@ -41,6 +42,29 @@ function parseRunArgs(args: string[]): ParsedRunArgs | undefined {
   return { dir, model, out, live };
 }
 
+interface ParsedInitArgs {
+  dir: string;
+  force: boolean;
+}
+
+function parseInitArgs(args: string[]): ParsedInitArgs | undefined {
+  let dir: string | undefined;
+  let force = false;
+
+  for (const arg of args) {
+    if (arg === '--force') {
+      force = true;
+    } else if (!arg.startsWith('-') && dir === undefined) {
+      dir = arg;
+    } else {
+      return undefined;
+    }
+  }
+
+  if (dir === undefined) return undefined;
+  return { dir, force };
+}
+
 export async function main(
   argv: string[],
   io: CliIO,
@@ -56,6 +80,15 @@ export async function main(
   if (command === '--version' || command === '-v') {
     io.stdout(`${CLI_VERSION}\n`);
     return 0;
+  }
+
+  if (command === 'init') {
+    const parsed = parseInitArgs(rest);
+    if (!parsed) {
+      io.stderr('Usage: probewright init <dir> [--force]\n');
+      return 1;
+    }
+    return initCommand(parsed.dir, { force: parsed.force }, io);
   }
 
   if (command === 'run') {
