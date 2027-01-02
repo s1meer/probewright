@@ -83,15 +83,18 @@ export function assertWriteAllowed(
   }
 }
 
-// Shared action-count ceiling for flow.ts and logic.ts's own
-// deterministic, worker-authored action lists — the model-driven path
-// (flow.ts's steps, via ctx.callModel) is already bounded by
-// maxStepsPerAgent and the pool's shared budget; these lists never
-// touch either, since they make no model call at all. Reuses
-// budgets.maxStepsPerRun rather than introducing a second, separately
-// configured limit: it already means "how many steps one run of this
-// target may take," which applies here exactly as much as to a
-// scripted .qa.md run.
+// Shared action-count ceiling for logic.ts's and authz.ts's own
+// deterministic, worker-authored action lists (one call per list, each
+// bounding its own session — createResourceActions and replayActions
+// are two independently-authenticated sessions, not one combined run,
+// so each gets its own budget the same way two separate .qa.md runs
+// would). flow.ts's model-driven steps never call this: they're
+// already bounded by maxStepsPerAgent and the pool's shared budget via
+// ctx.callModel, which these lists never touch at all, making no model
+// call. Reuses budgets.maxStepsPerRun rather than introducing a
+// second, separately configured limit: it already means "how many
+// steps one run of this target may take," which applies here exactly
+// as much as to a scripted .qa.md run.
 export function assertWithinStepBudget(
   actionCount: number,
   qaConfig: QaConfig,

@@ -41,6 +41,9 @@ function redactCheck(check: CheckRecord, secretNames: string[]): CheckRecord {
     ...(check.actual !== undefined
       ? { actual: redactKnownSecrets(check.actual, secretNames) }
       : {}),
+    ...(check.reason !== undefined
+      ? { reason: redactKnownSecrets(check.reason, secretNames) }
+      : {}),
   };
 }
 

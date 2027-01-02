@@ -257,8 +257,26 @@ describe('runAuthzWorker (against @probewright/demo-app)', () => {
     TIMEOUT_MS,
   );
 
+  it('refuses a replayActions list with no navigate at all — there would be nothing to positive-control against', async () => {
+    const config = configFor(port);
+    const board = createRunBoard();
+
+    await expect(
+      runAuthzWorker(
+        {
+          createResourceActions: loginActions(port, userA, passwordA),
+          markerSelector: '#confirmation-message',
+          extractMarker: extractQuoteId,
+          replayActions: [{ kind: 'wait', for: 'network-idle' }],
+        },
+        { qaConfig: config, board, readOnly: false },
+      ),
+    ).rejects.toThrow(/must contain at least one navigate/);
+    expect(board.checks).toHaveLength(0);
+  });
+
   it(
-    'skips the positive-control check when replayActions contains no navigate at all',
+    'a marker that extracts to whitespace only is treated as uncaptured — UNVERIFIED, never a meaningless FAIL',
     async () => {
       const config = configFor(port);
       const board = createRunBoard();
@@ -267,17 +285,17 @@ describe('runAuthzWorker (against @probewright/demo-app)', () => {
         {
           createResourceActions: confirmQuoteAsAActions(port),
           markerSelector: '#confirmation-message',
-          extractMarker: extractQuoteId,
-          // No navigate anywhere in this list — lastNavigateUrl finds
-          // none, so there's no expected URL to hold the replay to;
-          // it's judged on content alone, same as before this round's
-          // positive-control check existed.
-          replayActions: [{ kind: 'wait', for: 'network-idle' }],
+          extractMarker: () => '   ',
+          replayActions: [
+            ...loginActions(port, userB, passwordB),
+            { kind: 'navigate', url: `http://127.0.0.1:${port}/history` },
+          ],
         },
         { qaConfig: config, board, readOnly: false },
       );
 
-      expect(result.status).toBe('PASS');
+      expect(result.status).toBe('UNVERIFIED');
+      expect(result.marker).toBeUndefined();
     },
     TIMEOUT_MS,
   );

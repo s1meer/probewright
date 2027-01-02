@@ -114,6 +114,16 @@ export async function runAuthzWorker(
     ctx.qaConfig.scope.allowedHosts,
   );
   assertActionsInScope(options.replayActions, ctx.qaConfig.scope.allowedHosts);
+  // The positive-control check below needs a concrete URL to hold B's
+  // session to — without one there's nothing to verify the replay
+  // against, and silently skipping straight to a content-only PASS/FAIL
+  // would reopen exactly the fail-open gap this check exists to close.
+  const expectedUrl = lastNavigateUrl(options.replayActions);
+  if (expectedUrl === undefined) {
+    throw new Error(
+      'replayActions must contain at least one navigate action — the URL it replays is also the positive-control check',
+    );
+  }
 
   const sessionA = await openScopedSession(ctx.qaConfig);
   let marker: string | undefined;
@@ -132,11 +142,14 @@ export async function runAuthzWorker(
       .first()
       .textContent({ timeout: 2000 })
       .catch(() => null);
-    // A blank marker ('' — e.g. extractMarker matched but captured
-    // nothing) is just as uncaptured as no marker at all: '' is a
-    // substring of every string, which would otherwise make the leak
-    // check below a guaranteed, meaningless FAIL.
-    const extracted = rawText ? options.extractMarker(rawText) : undefined;
+    // A blank or whitespace-only marker ('', '  ' — e.g. extractMarker
+    // matched but captured nothing meaningful) is just as uncaptured as
+    // no marker at all: '' is a substring of every string, and a bare
+    // run of whitespace is one of nearly every real page too — either
+    // would make the leak check below a guaranteed, meaningless result.
+    const extracted = rawText
+      ? options.extractMarker(rawText)?.trim()
+      : undefined;
     marker = extracted ? extracted : undefined;
   } finally {
     await sessionA.close();
@@ -165,8 +178,7 @@ export async function runAuthzWorker(
   // nothing — B never got far enough to leak or not leak it. Reporting
   // PASS here would silently claim "no IDOR" for a replay that never
   // ran at all.
-  const expectedUrl = lastNavigateUrl(options.replayActions);
-  if (expectedUrl !== undefined && replayedUrl !== expectedUrl) {
+  if (replayedUrl !== expectedUrl) {
     return unverified(
       `user B's replay never reached ${expectedUrl} (ended at ${replayedUrl}) — cannot conclude anything about a leak`,
       ctx,
