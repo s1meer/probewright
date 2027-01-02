@@ -1,5 +1,37 @@
 import { z } from 'zod';
 
+// Bare apex domains of well-known shared-hosting/CDN platforms, where
+// every customer's resources live under the exact same registrable
+// domain (only a subdomain or path tells them apart). Allowlisting the
+// bare root here would implicitly allowlist every other tenant's
+// content too — reject it; a specific subdomain under one of these
+// (e.g. a CloudFront distribution's own random hostname) is a distinct,
+// single-tenant host and is fine.
+const SHARED_HOSTING_ROOTS = new Set([
+  'cloudfront.net',
+  'amazonaws.com',
+  's3.amazonaws.com',
+  'azureedge.net',
+  'azurewebsites.net',
+  'herokuapp.com',
+  'github.io',
+  'githubusercontent.com',
+  'vercel.app',
+  'netlify.app',
+  'workers.dev',
+  'pages.dev',
+  'googleusercontent.com',
+  'blogspot.com',
+  'wordpress.com',
+  'firebaseapp.com',
+  'web.app',
+]);
+
+function isExactSubresourceHost(host: string): boolean {
+  if (host.includes('*')) return false;
+  return !SHARED_HOSTING_ROOTS.has(host.toLowerCase());
+}
+
 const modelSchema = z.object({
   provider: z.string().min(1),
   model: z.string().min(1),
@@ -19,6 +51,19 @@ const scanSchema = z
 const scopeSchema = z.object({
   allowedHosts: z.array(z.string().min(1)).min(1),
   authorizedBy: z.string().min(1),
+  // Hosts the scope guard may fetch static subresources from (script,
+  // stylesheet, font, image, media — GET only) without being treated as
+  // in-scope for navigation or scans: a third-party CDN/font/video host
+  // a page legitimately loads, never a target itself. See
+  // packages/runner/src/browser.ts's classifyRequest.
+  subresourceHosts: z
+    .array(
+      z.string().min(1).refine(isExactSubresourceHost, {
+        message:
+          'subresourceHosts must be exact hostnames: no wildcards, and no bare shared-hosting roots (e.g. cloudfront.net) — a specific subdomain under one is fine',
+      }),
+    )
+    .default([]),
 });
 
 const budgetsSchema = z.object({

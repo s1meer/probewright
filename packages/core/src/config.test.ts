@@ -6,6 +6,7 @@ const base: QaConfig = {
   scope: {
     allowedHosts: ['example.com', 'api.example.com'],
     authorizedBy: 'Sameer Ray owns these hosts and authorizes testing',
+    subresourceHosts: [],
   },
   scan: { mode: 'off' },
   budgets: { maxStepsPerRun: 40, maxActionsPerBatch: 8 },
@@ -140,6 +141,55 @@ describe('parseQaConfig defaults', () => {
           ...base.models,
           planner: { ...base.models.planner, costPerInputTokenUsd: -1 },
         },
+      }),
+    ).toThrow();
+  });
+
+  it('defaults subresourceHosts to an empty array when omitted', () => {
+    const { subresourceHosts: _subresourceHosts, ...scopeWithoutIt } =
+      base.scope;
+    void _subresourceHosts;
+    const config = parseQaConfig({ ...base, scope: scopeWithoutIt });
+    expect(config.scope.subresourceHosts).toEqual([]);
+  });
+
+  it('accepts exact subresource hostnames, including a specific subdomain of a shared-hosting root', () => {
+    const config = parseQaConfig({
+      ...base,
+      scope: {
+        ...base.scope,
+        subresourceHosts: [
+          'cdn.tailwindcss.com',
+          'd8j0ntlcm91z4.cloudfront.net',
+        ],
+      },
+    });
+    expect(config.scope.subresourceHosts).toEqual([
+      'cdn.tailwindcss.com',
+      'd8j0ntlcm91z4.cloudfront.net',
+    ]);
+  });
+
+  it('rejects a wildcard subresourceHosts entry', () => {
+    expect(() =>
+      parseQaConfig({
+        ...base,
+        scope: { ...base.scope, subresourceHosts: ['*.cloudfront.net'] },
+      }),
+    ).toThrow();
+  });
+
+  it('rejects a bare shared-hosting root as a subresourceHosts entry', () => {
+    expect(() =>
+      parseQaConfig({
+        ...base,
+        scope: { ...base.scope, subresourceHosts: ['cloudfront.net'] },
+      }),
+    ).toThrow();
+    expect(() =>
+      parseQaConfig({
+        ...base,
+        scope: { ...base.scope, subresourceHosts: ['vercel.app'] },
       }),
     ).toThrow();
   });

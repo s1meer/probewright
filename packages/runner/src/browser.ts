@@ -162,6 +162,49 @@ async function runOneAction(
   }
 }
 
+// Resource types a subresourceHosts entry may serve — static assets only.
+// Document/navigation, fetch/xhr, websocket, and everything else stay
+// off the list on purpose: a subresourceHosts host is for a page's
+// passive static dependencies (a CDN script, a webfont, a video), never
+// a navigation or scan target, and never a channel for a non-GET request
+// (Week 5 Round 3a).
+const ALLOWED_SUBRESOURCE_TYPES = new Set([
+  'script',
+  'stylesheet',
+  'font',
+  'image',
+  'media',
+]);
+
+export type RequestClassification =
+  'allowed' | 'allowed-subresource' | 'violation';
+
+// Pure classification for any request the scope guard sees, split out so
+// it's directly unit-testable without a browser. allowedHosts always
+// wins outright; subresourceHosts only ever grants a GET for one of the
+// static asset types above — never document navigation (that's
+// classifyFrameNavigation's job, and it never consults subresourceHosts
+// at all), never fetch/xhr/websocket, never a non-GET method.
+export function classifyRequest(
+  url: string,
+  method: string,
+  resourceType: string,
+  allowedHosts: string[],
+  subresourceHosts: string[],
+): RequestClassification {
+  if (hostAllowed(url, allowedHosts)) {
+    return 'allowed';
+  }
+  if (
+    method === 'GET' &&
+    ALLOWED_SUBRESOURCE_TYPES.has(resourceType) &&
+    hostAllowed(url, subresourceHosts)
+  ) {
+    return 'allowed-subresource';
+  }
+  return 'violation';
+}
+
 export type FrameNavigationOutcome =
   | { kind: 'ignore' }
   | { kind: 'violation'; url: string }
@@ -265,7 +308,15 @@ function installScopeGuard(
     // Defense-in-depth: redirect hops are not always delivered to the
     // context.route handler in Playwright, but they are visible here.
     const url = isHttpUrl(request.url());
-    if (url && !hostAllowed(url.toString(), config.scope.allowedHosts)) {
+    if (url === undefined) return;
+    const classification = classifyRequest(
+      url.toString(),
+      request.method(),
+      request.resourceType(),
+      config.scope.allowedHosts,
+      config.scope.subresourceHosts,
+    );
+    if (classification === 'violation') {
       reportViolation(url.toString());
     }
   }
@@ -288,7 +339,15 @@ function installScopeGuard(
         await route.continue();
         return;
       }
-      if (!hostAllowed(requestUrl.toString(), config.scope.allowedHosts)) {
+      if (
+        classifyRequest(
+          requestUrl.toString(),
+          request.method(),
+          request.resourceType(),
+          config.scope.allowedHosts,
+          config.scope.subresourceHosts,
+        ) === 'violation'
+      ) {
         reportViolation(requestUrl.toString());
         await route.abort('blockedbyclient');
         return;
@@ -330,7 +389,13 @@ function installScopeGuard(
         const target = isHttpUrl(resolvedLocation.toString());
         if (
           target &&
-          !hostAllowed(target.toString(), config.scope.allowedHosts)
+          classifyRequest(
+            target.toString(),
+            request.method(),
+            request.resourceType(),
+            config.scope.allowedHosts,
+            config.scope.subresourceHosts,
+          ) === 'violation'
         ) {
           // The request to the in-scope URL already happened once as part
           // of this peek; we prevent the browser from following to the
