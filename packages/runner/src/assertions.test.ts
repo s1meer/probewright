@@ -12,6 +12,7 @@ import {
 import {
   executeDeterministicCheck,
   mapExpectToCheck,
+  parseExactFeeCents,
   runExpect,
   runRule,
   RULE_REGISTRY,
@@ -103,6 +104,56 @@ describe('mapExpectToCheck', () => {
       });
       expect(mapExpectToCheck('the error banner is absent')).toBeUndefined();
     });
+  });
+});
+
+describe('parseExactFeeCents (Week 5 Round 5b)', () => {
+  it('parses an exact amount to integer cents', () => {
+    expect(parseExactFeeCents('2.50')).toBe(250);
+  });
+
+  it('off by 0.01 does not round away — the two amounts parse to different cents', () => {
+    expect(parseExactFeeCents('2.50')).toBe(250);
+    expect(parseExactFeeCents('2.51')).toBe(251);
+  });
+
+  it('off by 1 parses to a different whole-unit amount', () => {
+    expect(parseExactFeeCents('2.50')).toBe(250);
+    expect(parseExactFeeCents('3.50')).toBe(350);
+  });
+
+  it('strips a currency symbol/code and a thousands comma before a decimal', () => {
+    expect(parseExactFeeCents('Rs 1,200.00')).toBe(120000);
+  });
+
+  it('strips a currency symbol with a thousands comma and no decimal part', () => {
+    expect(parseExactFeeCents('$1,200')).toBe(120000);
+  });
+
+  it('rejects the reversed dot-thousands/comma-decimal format unless a locale is set', () => {
+    expect(parseExactFeeCents('1.200,00')).toBeUndefined();
+  });
+
+  it('rejects an empty string', () => {
+    expect(parseExactFeeCents('')).toBeUndefined();
+    expect(parseExactFeeCents('   ')).toBeUndefined();
+  });
+
+  it('rejects non-numeric text', () => {
+    expect(parseExactFeeCents('free')).toBeUndefined();
+    expect(parseExactFeeCents('n/a')).toBeUndefined();
+  });
+
+  it('rejects an ambiguous comma that is not a valid 3-digit thousands group', () => {
+    expect(parseExactFeeCents('1,20')).toBeUndefined();
+  });
+
+  it('accepts a bare decimal with no currency symbol or separators', () => {
+    expect(parseExactFeeCents('100')).toBe(10000);
+  });
+
+  it('rejects more than two fractional digits rather than guessing a rounding', () => {
+    expect(parseExactFeeCents('2.5000')).toBeUndefined();
   });
 });
 
@@ -381,15 +432,15 @@ describe('executeDeterministicCheck / runExpect / runRule', () => {
 
   it('runRule reports UNVERIFIED with a reason when no checker is registered', async () => {
     const record = await runRule(
-      { name: 'fee-matches', args: {}, line: 9 },
+      { name: 'unregistered-rule', args: {}, line: 9 },
       ctx(),
     );
     expect(record).toEqual({
       kind: 'rule',
       line: 9,
-      sourceText: 'fee-matches',
+      sourceText: 'unregistered-rule',
       status: 'UNVERIFIED',
-      reason: 'no deterministic check registered for rule "fee-matches"',
+      reason: 'no deterministic check registered for rule "unregistered-rule"',
     });
   });
 
@@ -427,5 +478,103 @@ describe('executeDeterministicCheck / runExpect / runRule', () => {
     } finally {
       delete RULE_REGISTRY['test-only-rule'];
     }
+  });
+
+  it('fee-matches passes when the DOM fee exactly matches expected', async () => {
+    await page.setContent(
+      '<p id="quote-summary">Amount: $100.00 — Fee: $2.50</p>',
+    );
+    const record = await runRule(
+      { name: 'fee-matches', args: { expected: '2.50' }, line: 15 },
+      ctx(),
+    );
+    expect(record).toEqual({
+      kind: 'rule',
+      line: 15,
+      sourceText: 'fee-matches',
+      status: 'PASS',
+    });
+  });
+
+  it('fee-matches fails and shows expected vs actual when the DOM fee is off by 1', async () => {
+    await page.setContent(
+      '<p id="quote-summary">Amount: $100.00 — Fee: $3.50</p>',
+    );
+    const record = await runRule(
+      { name: 'fee-matches', args: { expected: '2.50' }, line: 15 },
+      ctx(),
+    );
+    expect(record).toEqual({
+      kind: 'rule',
+      line: 15,
+      sourceText: 'fee-matches',
+      status: 'FAIL',
+      expected: '2.50',
+      actual: '$3.50',
+    });
+  });
+
+  it('fee-matches fails with the raw text, never PASS, when the DOM fee is unparseable', async () => {
+    await page.setContent(
+      '<p id="quote-summary">Amount: $100.00 — Fee: n/a</p>',
+    );
+    const record = await runRule(
+      { name: 'fee-matches', args: { expected: '2.50' }, line: 15 },
+      ctx(),
+    );
+    expect(record).toEqual({
+      kind: 'rule',
+      line: 15,
+      sourceText: 'fee-matches',
+      status: 'FAIL',
+      expected: '2.50',
+      actual: 'n/a',
+    });
+  });
+
+  it('fee-matches fails when no element on the page shows a fee', async () => {
+    await page.setContent('<p>nothing here</p>');
+    const record = await runRule(
+      { name: 'fee-matches', args: { expected: '2.50' }, line: 15 },
+      ctx(),
+    );
+    expect(record).toEqual({
+      kind: 'rule',
+      line: 15,
+      sourceText: 'fee-matches',
+      status: 'FAIL',
+      expected: '2.50',
+      actual: 'no element containing "Fee:" found on the page',
+    });
+  });
+
+  it('fee-matches stays UNVERIFIED when "expected" is missing or unparseable', async () => {
+    await page.setContent(
+      '<p id="quote-summary">Amount: $100.00 — Fee: $2.50</p>',
+    );
+    const missing = await runRule(
+      { name: 'fee-matches', args: {}, line: 15 },
+      ctx(),
+    );
+    expect(missing).toEqual({
+      kind: 'rule',
+      line: 15,
+      sourceText: 'fee-matches',
+      status: 'UNVERIFIED',
+      reason: 'fee-matches requires a string "expected" argument',
+    });
+
+    const unparseable = await runRule(
+      { name: 'fee-matches', args: { expected: 'n/a' }, line: 16 },
+      ctx(),
+    );
+    expect(unparseable).toEqual({
+      kind: 'rule',
+      line: 16,
+      sourceText: 'fee-matches',
+      status: 'UNVERIFIED',
+      reason:
+        'fee-matches "expected" argument is not a parseable amount: "n/a"',
+    });
   });
 });
