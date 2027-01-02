@@ -1,0 +1,15 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM"],
+    "rootDir": "..",
+    "outDir": "dist",
+    "paths": {
+      "@probewright/core": ["../core/src/index.ts"],
+      "@probewright/runner": ["../runner/src/index.ts"],
+      "@probewright/demo-app": ["../demo-app/src/server.ts"]
+    }
+  },
+  "include": ["src/**/*.ts"],
+  "exclude": ["node_modules", "dist"]
+}

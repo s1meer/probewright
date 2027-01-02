@@ -1,0 +1,6 @@
+export const version = '0.1.0';
+
+export { main } from './cli.js';
+export type { CliIO } from './cli.js';
+export { runCommand } from './commands/run.js';
+export type { RunOptions, RunIO, RunTestSummary } from './commands/run.js';
