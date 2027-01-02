@@ -36,14 +36,53 @@ async function runOneAction(
           .first()
           .getAttribute('href')
           .catch(() => null);
+        const isHashAnchor =
+          hrefBeforeClick !== null && hrefBeforeClick.startsWith('#');
+        // Only a same-page anchor can be expected to move this page's
+        // own hash — the new-tab check below is scoped to that same
+        // case, on purpose: an ordinary button/popup opening a new page
+        // (window.open, say) is a different, already-covered scenario
+        // (see the off-scope-popup tests) and shouldn't pay for the
+        // wait below. A native target="_blank" tab isn't necessarily
+        // open yet the instant click() resolves (unlike a synchronous
+        // window.open() in an onclick handler) — start listening for
+        // the context's 'page' event before clicking, same as
+        // installScopeGuard's own listener does, so we catch it
+        // whenever it actually fires rather than racing a single
+        // post-click check.
+        const newPagePromise = isHashAnchor
+          ? page
+              .context()
+              .waitForEvent('page', { timeout: 300 })
+              .catch(() => null)
+          : null;
+
         await page.click(action.ref);
-        if (hrefBeforeClick !== null && hrefBeforeClick.startsWith('#')) {
-          const hash = new URL(page.url()).hash;
-          if (hash !== hrefBeforeClick) {
-            throw new Error(
-              "clicked the wrong element or anchor didn't scroll",
-            );
-          }
+
+        if (!isHashAnchor) break;
+
+        const newPage = await newPagePromise;
+        if (newPage) {
+          // href="#..." but target="_blank" opens a new tab instead of
+          // moving this page's hash (Week 5 Round 3c's live finding on
+          // sameerray.com.np, confirmed here). installScopeGuard's own
+          // 'page' listener is watching the same event, so its
+          // navigation is already being checked — wait for it to
+          // actually navigate (or fail to, if off-scope and blocked)
+          // before closing it, so that check isn't skipped by closing
+          // the tab out from under it.
+          await newPage
+            .waitForLoadState('domcontentloaded', { timeout: 5000 })
+            .catch(() => {});
+          await newPage.close().catch(() => {});
+          throw new Error(
+            `link opened a new tab (target=_blank): ${hrefBeforeClick}`,
+          );
+        }
+
+        const hash = new URL(page.url()).hash;
+        if (hash !== hrefBeforeClick) {
+          throw new Error("clicked the wrong element or anchor didn't scroll");
         }
         break;
       }

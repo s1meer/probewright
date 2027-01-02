@@ -15,7 +15,8 @@ import {
 import { parseQaConfig, parseQaFile, type QaConfig } from '@probewright/core';
 import { createServer } from '@probewright/demo-app';
 import { openScopedSession, type ScopedSession } from './browser.js';
-import { accessibleName, driveQaTest } from './driveTest.js';
+import { OffScopeRequestError } from './errors.js';
+import { accessibleName, driveQaTest, getPartialUsage } from './driveTest.js';
 import { createModelAdapter } from './model/createModelAdapter.js';
 import type { ModelAdapter, ModelRequest } from './model/types.js';
 
@@ -266,6 +267,59 @@ describe('driveQaTest', () => {
           model: fakeModel,
         }),
       ).rejects.toThrow(/maxModelCallsPerRun/);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    "reports both calls' tokens and cost when the run fails after 2 fake-adapter calls (Week 5 Round 3d)",
+    async () => {
+      const tightConfig = parseQaConfig({
+        ...config,
+        budgets: {
+          maxStepsPerRun: 40,
+          maxActionsPerBatch: 8,
+          maxModelCallsPerRun: 2,
+          maxCostUsd: 1,
+        },
+        models: {
+          ...config.models,
+          planner: {
+            ...config.models.planner,
+            costPerInputTokenUsd: 0.001,
+            costPerOutputTokenUsd: 0.002,
+          },
+        },
+      });
+      const qaFile = parseQaFile(readLoginQaFile(), {
+        knownRuleNames: new Set(['credentials-not-logged']),
+      });
+      const test = qaFile.tests[0]!;
+
+      let caught: unknown;
+      try {
+        await driveQaTest({
+          test,
+          frontMatter: qaFile.frontMatter,
+          config: tightConfig,
+          session,
+          model: fakeModel,
+        });
+      } catch (error) {
+        caught = error;
+      }
+
+      expect(caught).toBeInstanceOf(Error);
+      expect((caught as Error).message).toMatch(/maxModelCallsPerRun/);
+
+      // FAKE_INPUT_TOKENS=10, FAKE_OUTPUT_TOKENS=5 per call (fakeAdapter.ts).
+      expect(getPartialUsage(caught)).toEqual({
+        stepsRun: 2,
+        modelCalls: 2,
+        inputTokens: 20,
+        outputTokens: 10,
+        costUsd: 0.04,
+      });
     },
     TIMEOUT_MS,
   );
@@ -979,6 +1033,63 @@ describe('driveQaTest', () => {
           model: fakeModel,
         }),
       ).rejects.toThrow("clicked the wrong element or anchor didn't scroll");
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'integration: a target="_blank" nav anchor fails the step with the new-tab message, not a scope violation (Week 5 Round 3d)',
+    async () => {
+      const test = {
+        title: 'nav anchors: new tab click',
+        body: '',
+        steps: [
+          {
+            text: '1. Navigate to /nav-anchors',
+            line: 1,
+            expects: [],
+            rules: [],
+          },
+          {
+            text: '2. Click the New tab nav link',
+            line: 2,
+            expects: [],
+            rules: [],
+          },
+        ],
+      };
+
+      let caught: unknown;
+      try {
+        await driveQaTest({
+          test,
+          frontMatter: {},
+          config,
+          session,
+          model: fakeModel,
+        });
+      } catch (error) {
+        caught = error;
+      }
+
+      expect(caught).toBeInstanceOf(Error);
+      expect(caught).not.toBeInstanceOf(OffScopeRequestError);
+      expect((caught as Error).message).toBe(
+        'link opened a new tab (target=_blank): #newtab',
+      );
+
+      // The new tab's own URL (the same host, #newtab) still passed the
+      // scope guard rather than being skipped by closing it — no
+      // violation fired, and the session is still healthy afterward:
+      // a later, unrelated action on it still works.
+      expect(session.warnings).toEqual([]);
+      await session.page.setContent('<p id="still-alive">ok</p>');
+      await expect(
+        session.runAction({
+          kind: 'assert',
+          check: { kind: 'text-visible', text: 'ok' },
+        }),
+      ).resolves.toBeUndefined();
     },
     TIMEOUT_MS,
   );
