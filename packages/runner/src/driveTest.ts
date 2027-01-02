@@ -52,7 +52,12 @@ export interface DriveTestResult {
   checks: CheckRecord[];
 }
 
-function computeStatus(checks: CheckRecord[]): DriveTestStatus {
+// Exported for reuse by the autonomous agent's non-scripted workers
+// (agent/logic.ts, agent/passiveSecurity.ts, agent/authz.ts) — they
+// build their own CheckRecord[] outside of a .qa.md's steps, but the
+// PASS/FAIL/UNVERIFIED rollup rule (see DriveTestStatus above) must
+// stay exactly one rule, not drift into a second copy.
+export function computeStatus(checks: CheckRecord[]): DriveTestStatus {
   if (checks.some((c) => c.status === 'FAIL')) return 'FAIL';
   if (checks.some((c) => c.status === 'UNVERIFIED')) return 'UNVERIFIED';
   if (checks.length > 0) return 'PASS';
