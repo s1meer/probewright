@@ -27,7 +27,24 @@ async function runOneAction(
         break;
       }
       case 'click': {
+        // Captured before the click, not after: if the click actually
+        // lands on some other element (wrong ref, an overlay in the
+        // way), re-querying action.ref afterward would describe that
+        // wrong element's state, not what we told Playwright to click.
+        const hrefBeforeClick = await page
+          .locator(action.ref)
+          .first()
+          .getAttribute('href')
+          .catch(() => null);
         await page.click(action.ref);
+        if (hrefBeforeClick !== null && hrefBeforeClick.startsWith('#')) {
+          const hash = new URL(page.url()).hash;
+          if (hash !== hrefBeforeClick) {
+            throw new Error(
+              "clicked the wrong element or anchor didn't scroll",
+            );
+          }
+        }
         break;
       }
       case 'fill': {

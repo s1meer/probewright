@@ -977,6 +977,46 @@ describe('browser adapter', () => {
   );
 
   it(
+    'clicking an in-page anchor whose href matches the resulting hash succeeds (Week 5 Round 3c)',
+    async () => {
+      const session = await openSession();
+      await session.page.setContent(
+        '<a href="#details" class="good-link">Read more</a>' +
+          '<section id="details">Details here</section>',
+      );
+
+      await expect(
+        runActions(session, [
+          { kind: 'click', ref: '.good-link', why: 'Read more' },
+        ]),
+      ).resolves.toBeUndefined();
+      expect(new URL(session.page.url()).hash).toBe('#details');
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    "fails the step when a clicked anchor's href never lands in the hash (Week 5 Round 3c)",
+    async () => {
+      const session = await openSession();
+      // The default action is prevented, so the href is never followed —
+      // exactly what a model clicking the wrong element (or an anchor
+      // whose click is intercepted) would look like from the outside.
+      await session.page.setContent(
+        '<a href="#details" onclick="event.preventDefault()" class="broken-link">Read more</a>' +
+          '<section id="details">Details here</section>',
+      );
+
+      await expect(
+        runActions(session, [
+          { kind: 'click', ref: '.broken-link', why: 'Read more' },
+        ]),
+      ).rejects.toThrow("clicked the wrong element or anchor didn't scroll");
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
     'records a warning on the session when a same-URL 307/308 is neutralized',
     async () => {
       const session = await openSession();
