@@ -12,6 +12,7 @@ import {
 import {
   executeDeterministicCheck,
   mapExpectToCheck,
+  parseExactFeeCents,
   runExpect,
   runRule,
   RULE_REGISTRY,
@@ -103,6 +104,56 @@ describe('mapExpectToCheck', () => {
       });
       expect(mapExpectToCheck('the error banner is absent')).toBeUndefined();
     });
+  });
+});
+
+describe('parseExactFeeCents (Week 5 Round 5b)', () => {
+  it('parses an exact amount to integer cents', () => {
+    expect(parseExactFeeCents('2.50')).toBe(250);
+  });
+
+  it('off by 0.01 does not round away — the two amounts parse to different cents', () => {
+    expect(parseExactFeeCents('2.50')).toBe(250);
+    expect(parseExactFeeCents('2.51')).toBe(251);
+  });
+
+  it('off by 1 parses to a different whole-unit amount', () => {
+    expect(parseExactFeeCents('2.50')).toBe(250);
+    expect(parseExactFeeCents('3.50')).toBe(350);
+  });
+
+  it('strips a currency symbol/code and a thousands comma before a decimal', () => {
+    expect(parseExactFeeCents('Rs 1,200.00')).toBe(120000);
+  });
+
+  it('strips a currency symbol with a thousands comma and no decimal part', () => {
+    expect(parseExactFeeCents('$1,200')).toBe(120000);
+  });
+
+  it('rejects the reversed dot-thousands/comma-decimal format unless a locale is set', () => {
+    expect(parseExactFeeCents('1.200,00')).toBeUndefined();
+  });
+
+  it('rejects an empty string', () => {
+    expect(parseExactFeeCents('')).toBeUndefined();
+    expect(parseExactFeeCents('   ')).toBeUndefined();
+  });
+
+  it('rejects non-numeric text', () => {
+    expect(parseExactFeeCents('free')).toBeUndefined();
+    expect(parseExactFeeCents('n/a')).toBeUndefined();
+  });
+
+  it('rejects an ambiguous comma that is not a valid 3-digit thousands group', () => {
+    expect(parseExactFeeCents('1,20')).toBeUndefined();
+  });
+
+  it('accepts a bare decimal with no currency symbol or separators', () => {
+    expect(parseExactFeeCents('100')).toBe(10000);
+  });
+
+  it('rejects more than two fractional digits rather than guessing a rounding', () => {
+    expect(parseExactFeeCents('2.5000')).toBeUndefined();
   });
 });
 
