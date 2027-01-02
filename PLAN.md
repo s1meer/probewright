@@ -1,10 +1,16 @@
 # Probewright build plan
 
-10 weeks, 1 hour a day, Sat Dec 26, 2026 → Fri Mar 5, 2027. Weeks run
+11 weeks, 1 hour a day, Sat Dec 26, 2026 → Fri Mar 12, 2027. Weeks run
 Saturday → Friday. Every hour ends in a commit; an item that runs over moves
 to that week's Friday buffer; if two buffers in a row run out, cut from the
 later list (Firefox, WebKit, CDP attach, Nuclei, extra reporters) — never
 from the policy gate or its tests.
+
+Was a 10-week plan through Mar 5 — Week 6 (Jan 30 – Feb 5) was originally
+"reports." The autonomous agent subsystem (`packages/runner/src/agent/`)
+displaced it: real, unplanned work landed there first (R1, 2027-01-02),
+so it keeps the Week 6 slot and reports moves to Week 7, pushing every
+week after it back by one and the launch date from Mar 5 to Mar 12.
 
 ## Week 1, Dec 26 – Jan 1: foundations and the policy gate
 
@@ -143,25 +149,35 @@ plan scope.
 `pnpm -r test:coverage` is green and Week 5's "done when" is met: see
 `STATE.md`'s Week 5 section for the full round-by-round detail.
 
-## Week 6, Jan 30 – Feb 5: reports
+## Week 6, Jan 30 – Feb 5: the autonomous agent
+
+**Done when:** `probewright scan <dir>` runs a bounded pool of the
+deterministic explorer plus at least one model-driven worker role
+against a real target — refusing a non-localhost one without both
+`--live` and `--i-am-authorized` — and emits a `.qa.md` draft from
+what it found.
+
+| Day | Date       | Item                                                                                                                                                                                                                                                                                                           | Commit    | Status |
+| --- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ------ |
+| Sat | 2027-01-30 | R1: `packages/runner/src/agent/` — `AgentRole`/`RunBoard`/`AutonomousConfig` types, a shared board with a deterministic dedupe key, a bounded worker pool sharing one token/cost budget with immediate abort, a zero-LLM explorer (surface map: links/forms/endpoints), the `--live`/`--i-am-authorized` guard | `6a709f1` | done   |
+| Sun | 2027-01-31 | R2: worker roles — at least one model-driven role through the same bounded pool, not just the deterministic explorer                                                                                                                                                                                           |           |        |
+| Mon | 2027-02-01 | R2, continued                                                                                                                                                                                                                                                                                                  |           |        |
+| Tue | 2027-02-02 | R3: emit — draft `.qa.md` test files from a `RunBoard`'s discovered surface (links/forms)                                                                                                                                                                                                                      |           |        |
+| Wed | 2027-02-03 | R3: `probewright scan <dir>` CLI — wires the guard, coordinator, and worker roles together                                                                                                                                                                                                                     |           |        |
+| Thu | 2027-02-04 | R3, continued                                                                                                                                                                                                                                                                                                  |           |        |
+| Fri | 2027-02-05 | Buffer                                                                                                                                                                                                                                                                                                         |           |        |
+
+R1 landed 2027-01-02 (`day/2027-01-02-agent-r1`, 7 commits, merged
+`--no-ff` at `6a709f1`, CI green on every commit and the merge). The
+OpenCode Reviewer's first pass found one real, blocking issue — a
+literal NUL byte in `board.ts`'s dedupe-key separator, which made the
+file binary to git — fixed and re-reviewed; **Verdict: merge**. R2/R3
+not started; see `STATE.md`/`JOURNAL.md` once they land.
+
+## Week 7, Feb 6 – Feb 12: reports
 
 **Done when:** a failed run writes `junit.xml` and an HTML report with steps,
 screenshots and video.
-
-| Day | Date       | Item | Commit | Status |
-| --- | ---------- | ---- | ------ | ------ |
-| Sat | 2027-01-30 |      |        |        |
-| Sun | 2027-01-31 |      |        |        |
-| Mon | 2027-02-01 |      |        |        |
-| Tue | 2027-02-02 |      |        |        |
-| Wed | 2027-02-03 |      |        |        |
-| Thu | 2027-02-04 |      |        |        |
-| Fri | 2027-02-05 |      |        |        |
-
-## Week 7, Feb 6 – Feb 12: the security scan
-
-**Done when:** one run shows ZAP passive findings for the demo app and none
-for any other host.
 
 | Day | Date       | Item | Commit | Status |
 | --- | ---------- | ---- | ------ | ------ |
@@ -173,10 +189,10 @@ for any other host.
 | Thu | 2027-02-11 |      |        |        |
 | Fri | 2027-02-12 |      |        |        |
 
-## Week 8, Feb 13 – Feb 19: Jira
+## Week 8, Feb 13 – Feb 19: the security scan
 
-**Done when:** a failing run files exactly one Jira issue with the video
-attached, and a second run adds a comment, not a new issue.
+**Done when:** one run shows ZAP passive findings for the demo app and none
+for any other host.
 
 | Day | Date       | Item | Commit | Status |
 | --- | ---------- | ---- | ------ | ------ |
@@ -188,7 +204,22 @@ attached, and a second run adds a comment, not a new issue.
 | Thu | 2027-02-18 |      |        |        |
 | Fri | 2027-02-19 |      |        |        |
 
-## Week 9, Feb 20 – Feb 26: trust tools and CI
+## Week 9, Feb 20 – Feb 26: Jira
+
+**Done when:** a failing run files exactly one Jira issue with the video
+attached, and a second run adds a comment, not a new issue.
+
+| Day | Date       | Item | Commit | Status |
+| --- | ---------- | ---- | ------ | ------ |
+| Sat | 2027-02-20 |      |        |        |
+| Sun | 2027-02-21 |      |        |        |
+| Mon | 2027-02-22 |      |        |        |
+| Tue | 2027-02-23 |      |        |        |
+| Wed | 2027-02-24 |      |        |        |
+| Thu | 2027-02-25 |      |        |        |
+| Fri | 2027-02-26 |      |        |        |
+
+## Week 10, Feb 27 – Mar 5: trust tools and CI
 
 **Done when:** CI is green and the bench table shows results from models you
 actually ran.
@@ -201,21 +232,6 @@ here, not built alongside the CLI commands, per explicit user pushback
 
 | Day | Date       | Item | Commit | Status |
 | --- | ---------- | ---- | ------ | ------ |
-| Sat | 2027-02-20 |      |        |        |
-| Sun | 2027-02-21 |      |        |        |
-| Mon | 2027-02-22 |      |        |        |
-| Tue | 2027-02-23 |      |        |        |
-| Wed | 2027-02-24 |      |        |        |
-| Thu | 2027-02-25 |      |        |        |
-| Fri | 2027-02-26 |      |        |        |
-
-## Week 10, Feb 27 – Mar 5: launch prep
-
-**Done when:** you get from `npx probewright init` to a passing demo test
-using only the README.
-
-| Day | Date       | Item | Commit | Status |
-| --- | ---------- | ---- | ------ | ------ |
 | Sat | 2027-02-27 |      |        |        |
 | Sun | 2027-02-28 |      |        |        |
 | Mon | 2027-03-01 |      |        |        |
@@ -224,8 +240,23 @@ using only the README.
 | Thu | 2027-03-04 |      |        |        |
 | Fri | 2027-03-05 |      |        |        |
 
+## Week 11, Mar 6 – Mar 12: launch prep
+
+**Done when:** you get from `npx probewright init` to a passing demo test
+using only the README.
+
+| Day | Date       | Item | Commit | Status |
+| --- | ---------- | ---- | ------ | ------ |
+| Sat | 2027-03-06 |      |        |        |
+| Sun | 2027-03-07 |      |        |        |
+| Mon | 2027-03-08 |      |        |        |
+| Tue | 2027-03-09 |      |        |        |
+| Wed | 2027-03-10 |      |        |        |
+| Thu | 2027-03-11 |      |        |        |
+| Fri | 2027-03-12 |      |        |        |
+
 Publishing to npm, making the repo public, and posting about it are separate
-decisions after Week 10, once the launch checklist is done.
+decisions after Week 11, once the launch checklist is done.
 
 ## Queued: provider/model selection (CLI only, no TUI)
 
@@ -267,7 +298,7 @@ Explicit stop condition for that round: stop and report if it needs a
 dependency beyond zod and what's already installed.
 
 The interactive keyboard picker (arrow-key provider/model selection)
-is explicitly **not** part of this round — it's Week 9 polish, laid
+is explicitly **not** part of this round — it's Week 10 polish, laid
 out above under that week's entry.
 
 ## Future ideas (not scheduled)
