@@ -5,11 +5,12 @@ import type { ObservedExchange, RunBoard } from './types.js';
 // classifyRequest/classifyFrameNavigation): same role+kind+method+url+
 // detail always collapses to the same key regardless of which
 // concurrent worker observed it first, so a shared board across a
-// bounded pool never records the same exchange twice. '|' can't
-// appear in any of these fields (they're never raw user/page bytes —
-// role is the closed AgentRole union, kind is a closed literal union,
-// method/url/detail are ours to generate), so it's a safe join
-// separator with no escaping needed.
+// bounded pool never records the same exchange twice. role/kind are
+// closed unions that can't contain '|'; url/detail are page-derived
+// (a link's href/text) and could in theory, letting two distinct
+// exchanges collide into one dedupe key — harmless here (a missed
+// duplicate at worst, never a correctness or scope-safety issue), not
+// worth escaping for.
 export function exchangeDedupeKey(exchange: ObservedExchange): string {
   return [
     exchange.role,
