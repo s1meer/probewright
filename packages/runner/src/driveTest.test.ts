@@ -1123,7 +1123,7 @@ describe('driveQaTest', () => {
             text: '2. Do nothing again',
             line: 3,
             expects: [{ text: 'the page title is "Wrong Title"', line: 4 }],
-            rules: [{ name: 'fee-matches', args: {}, line: 5 }],
+            rules: [{ name: 'unregistered-rule', args: {}, line: 5 }],
           },
         ],
       };
@@ -1167,9 +1167,10 @@ describe('driveQaTest', () => {
         {
           kind: 'rule',
           line: 5,
-          sourceText: 'fee-matches',
+          sourceText: 'unregistered-rule',
           status: 'UNVERIFIED',
-          reason: 'no deterministic check registered for rule "fee-matches"',
+          reason:
+            'no deterministic check registered for rule "unregistered-rule"',
         },
       ]);
     },
