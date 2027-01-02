@@ -114,6 +114,43 @@ describe('main', () => {
     expect(io.errLines.join('')).toContain('Usage: probewright run');
   });
 
+  it('rejects "init" with no directory argument', async () => {
+    const io = collectingIO();
+    const code = await main(['init'], io, cwd);
+    expect(code).toBe(1);
+    expect(io.errLines.join('')).toContain('Usage: probewright init');
+  });
+
+  it('rejects "init" with an unrecognized flag', async () => {
+    const io = collectingIO();
+    const code = await main(['init', 'somedir', '--bogus'], io, cwd);
+    expect(code).toBe(1);
+    expect(io.errLines.join('')).toContain('Usage: probewright init');
+  });
+
+  it('rejects "init" with two positional directory arguments', async () => {
+    const io = collectingIO();
+    const code = await main(['init', 'dir-one', 'dir-two'], io, cwd);
+    expect(code).toBe(1);
+    expect(io.errLines.join('')).toContain('Usage: probewright init');
+  });
+
+  it('dispatches "init" with a directory argument and scaffolds it', async () => {
+    const io = collectingIO();
+    const dir = join(cwd, 'scaffolded');
+    const code = await main(['init', dir], io, cwd);
+    expect(code).toBe(0);
+    expect(io.lines.join('')).toContain('probewright.config');
+  });
+
+  it('dispatches "init" with --force', async () => {
+    const io = collectingIO();
+    const dir = join(cwd, 'scaffolded-force');
+    const code = await main(['init', dir, '--force'], io, cwd);
+    expect(code).toBe(0);
+    expect(io.lines.join('')).toContain('probewright.config');
+  });
+
   it('loads .env.local from cwd before dispatching to "run"', async () => {
     writeFileSync(
       join(cwd, '.env.local'),
