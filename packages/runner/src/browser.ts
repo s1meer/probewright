@@ -162,6 +162,40 @@ async function runOneAction(
   }
 }
 
+export type FrameNavigationOutcome =
+  | { kind: 'ignore' }
+  | { kind: 'violation'; url: string }
+  | { kind: 'warning'; url: string };
+
+// Pure classification for a `framenavigated` event, split out from
+// watchPage below so it's directly unit-testable: a live off-scope child
+// frame navigation can't actually be driven through a browser to exercise
+// this branch (context.route/watchRequest already block the underlying
+// request for every frame before it ever commits, so `framenavigated`
+// never fires with an off-scope URL for a child frame in practice) — this
+// is a defense-in-depth backstop for if those layers ever miss one
+// (review/2027-01-01-week4-review.md, finding L3).
+export function classifyFrameNavigation(
+  frameUrl: string,
+  isMainFrame: boolean,
+  allowedHosts: string[],
+): FrameNavigationOutcome {
+  let parsed: URL;
+  try {
+    parsed = new URL(frameUrl);
+  } catch {
+    return { kind: 'ignore' };
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return { kind: 'ignore' };
+  }
+  const url = parsed.toString();
+  if (hostAllowed(url, allowedHosts)) {
+    return { kind: 'ignore' };
+  }
+  return isMainFrame ? { kind: 'violation', url } : { kind: 'warning', url };
+}
+
 interface ScopeGuard {
   // Resolves once the route handler is actually registered — callers
   // should await this before considering the session ready, otherwise
@@ -209,10 +243,20 @@ function installScopeGuard(
 
   function watchPage(page: Page): void {
     page.on('framenavigated', (frame) => {
-      if (frame !== page.mainFrame()) return;
-      const url = isHttpUrl(frame.url());
-      if (url && !hostAllowed(url.toString(), config.scope.allowedHosts)) {
-        reportViolation(url.toString());
+      const outcome = classifyFrameNavigation(
+        frame.url(),
+        frame === page.mainFrame(),
+        config.scope.allowedHosts,
+      );
+      switch (outcome.kind) {
+        case 'ignore':
+          return;
+        case 'violation':
+          reportViolation(outcome.url);
+          return;
+        case 'warning':
+          warnings.push(`off-scope iframe navigation: ${outcome.url}`);
+          return;
       }
     });
   }

@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseQaConfig, type Action, type QaConfig } from '@probewright/core';
 import { createServer } from '@probewright/demo-app';
 import {
+  classifyFrameNavigation,
   launchBrowser,
   openScopedSession,
   type ScopedSession,
@@ -1182,5 +1183,51 @@ describe('browser adapter', () => {
       },
       TIMEOUT_MS,
     );
+  });
+});
+
+describe('classifyFrameNavigation', () => {
+  const allowedHosts = ['127.0.0.1'];
+
+  it('ignores an in-scope main-frame URL', () => {
+    expect(
+      classifyFrameNavigation('http://127.0.0.1/dashboard', true, allowedHosts),
+    ).toEqual({ kind: 'ignore' });
+  });
+
+  it('ignores an in-scope child-frame URL', () => {
+    expect(
+      classifyFrameNavigation('http://127.0.0.1/widget', false, allowedHosts),
+    ).toEqual({ kind: 'ignore' });
+  });
+
+  it('ignores a non-http(s) URL regardless of frame', () => {
+    expect(classifyFrameNavigation('about:blank', true, allowedHosts)).toEqual({
+      kind: 'ignore',
+    });
+    expect(classifyFrameNavigation('about:blank', false, allowedHosts)).toEqual(
+      { kind: 'ignore' },
+    );
+  });
+
+  it('ignores an unparseable URL regardless of frame', () => {
+    expect(classifyFrameNavigation('::', true, allowedHosts)).toEqual({
+      kind: 'ignore',
+    });
+    expect(classifyFrameNavigation('::', false, allowedHosts)).toEqual({
+      kind: 'ignore',
+    });
+  });
+
+  it('reports an off-scope main-frame URL as a violation', () => {
+    expect(
+      classifyFrameNavigation('https://evil.example/', true, allowedHosts),
+    ).toEqual({ kind: 'violation', url: 'https://evil.example/' });
+  });
+
+  it('reports an off-scope child-frame (iframe) URL as a warning, not a violation', () => {
+    expect(
+      classifyFrameNavigation('https://evil.example/', false, allowedHosts),
+    ).toEqual({ kind: 'warning', url: 'https://evil.example/' });
   });
 });
