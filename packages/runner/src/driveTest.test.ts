@@ -16,7 +16,13 @@ import { parseQaConfig, parseQaFile, type QaConfig } from '@probewright/core';
 import { createServer } from '@probewright/demo-app';
 import { openScopedSession, type ScopedSession } from './browser.js';
 import { OffScopeRequestError } from './errors.js';
-import { accessibleName, driveQaTest, getPartialUsage } from './driveTest.js';
+import {
+  accessibleName,
+  checkTokenAndCostBudget,
+  driveQaTest,
+  getPartialUsage,
+  type DriveTestResult,
+} from './driveTest.js';
 import { createModelAdapter } from './model/createModelAdapter.js';
 import type { ModelAdapter, ModelRequest } from './model/types.js';
 
@@ -1172,5 +1178,123 @@ describe('accessibleName', () => {
         textContent: null,
       }),
     ).toBe('');
+  });
+});
+
+describe('checkTokenAndCostBudget (Week 5 Round 4)', () => {
+  function makeState(
+    overrides: Partial<DriveTestResult> = {},
+  ): DriveTestResult {
+    return {
+      status: 'UNVERIFIED',
+      stepsRun: 0,
+      modelCalls: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      costUsd: 0,
+      warnings: [],
+      ...overrides,
+    };
+  }
+
+  // Called directly, with no checkMaxCostUsdConfigured call anywhere in
+  // the picture — proving this function enforces the invariant itself,
+  // not just when some other caller happened to check it first (the gap
+  // the Round 3a "unreachable" removal actually left).
+  it('throws when maxCostUsd is set but the planner is missing price fields, with no up-front check involved at all', () => {
+    const config = parseQaConfig({
+      baseUrl: 'https://app.example.com',
+      scope: { allowedHosts: ['app.example.com'], authorizedBy: 'tester' },
+      budgets: { maxStepsPerRun: 10, maxActionsPerBatch: 8, maxCostUsd: 1 },
+      models: {
+        planner: { provider: 'p', model: 'm' },
+        writer: { provider: 'p', model: 'm' },
+        judge: { provider: 'p', model: 'm' },
+      },
+    });
+
+    expect(() =>
+      checkTokenAndCostBudget({
+        config,
+        state: makeState({ inputTokens: 10, outputTokens: 5 }),
+      }),
+    ).toThrow(
+      'budgets.maxCostUsd is set but models.planner is missing costPerInputTokenUsd/costPerOutputTokenUsd',
+    );
+  });
+
+  it('computes costUsd and does not throw when under budget', () => {
+    const config = parseQaConfig({
+      baseUrl: 'https://app.example.com',
+      scope: { allowedHosts: ['app.example.com'], authorizedBy: 'tester' },
+      budgets: { maxStepsPerRun: 10, maxActionsPerBatch: 8, maxCostUsd: 1 },
+      models: {
+        planner: {
+          provider: 'p',
+          model: 'm',
+          costPerInputTokenUsd: 0.001,
+          costPerOutputTokenUsd: 0.002,
+        },
+        writer: { provider: 'p', model: 'm' },
+        judge: { provider: 'p', model: 'm' },
+      },
+    });
+    const state = makeState({ inputTokens: 10, outputTokens: 5 });
+
+    expect(() => checkTokenAndCostBudget({ config, state })).not.toThrow();
+    expect(state.costUsd).toBeCloseTo(0.02, 10);
+  });
+
+  it('throws exceeded maxCostUsd once the computed cost is over budget', () => {
+    const config = parseQaConfig({
+      baseUrl: 'https://app.example.com',
+      scope: { allowedHosts: ['app.example.com'], authorizedBy: 'tester' },
+      budgets: {
+        maxStepsPerRun: 10,
+        maxActionsPerBatch: 8,
+        maxCostUsd: 0.000001,
+      },
+      models: {
+        planner: {
+          provider: 'p',
+          model: 'm',
+          costPerInputTokenUsd: 0.001,
+          costPerOutputTokenUsd: 0.002,
+        },
+        writer: { provider: 'p', model: 'm' },
+        judge: { provider: 'p', model: 'm' },
+      },
+    });
+
+    expect(() =>
+      checkTokenAndCostBudget({
+        config,
+        state: makeState({ inputTokens: 10, outputTokens: 5 }),
+      }),
+    ).toThrow(/exceeded maxCostUsd/);
+  });
+
+  it('throws exceeded maxTokensPerRun independently of the cost check', () => {
+    const config = parseQaConfig({
+      baseUrl: 'https://app.example.com',
+      scope: { allowedHosts: ['app.example.com'], authorizedBy: 'tester' },
+      budgets: {
+        maxStepsPerRun: 10,
+        maxActionsPerBatch: 8,
+        maxTokensPerRun: 5,
+      },
+      models: {
+        planner: { provider: 'p', model: 'm' },
+        writer: { provider: 'p', model: 'm' },
+        judge: { provider: 'p', model: 'm' },
+      },
+    });
+
+    expect(() =>
+      checkTokenAndCostBudget({
+        config,
+        state: makeState({ inputTokens: 10, outputTokens: 5 }),
+      }),
+    ).toThrow(/exceeded maxTokensPerRun/);
   });
 });

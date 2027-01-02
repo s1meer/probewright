@@ -309,7 +309,25 @@ function checkProjectedTokenAndCostBudget(ctx: StepContext): void {
   }
 }
 
-function checkTokenAndCostBudget(ctx: StepContext): void {
+// Only reads config/state — narrower than the full StepContext so it's
+// directly unit-testable without a session/model (Week 5 Round 4).
+export interface TokenAndCostBudgetContext {
+  config: QaConfig;
+  state: DriveTestResult;
+}
+
+// The shared, post-call run path every model call goes through
+// (callModel below), regardless of caller — checkMaxCostUsdConfigured
+// is a fast up-front check for the common case, not a substitute for
+// this one: that check runs once, before the first call, and nothing
+// stops some future caller from reaching callModel without ever having
+// run it first. This function re-verifies the same invariant itself,
+// every call, so misconfiguration can't silently produce a wrong
+// (or NaN) costUsd no matter how callModel got invoked (Week 5 Round 4
+// — restored after Round 3a's "unreachable in practice" removal turned
+// out to assume a precondition this function has no way to enforce on
+// its own).
+export function checkTokenAndCostBudget(ctx: TokenAndCostBudgetContext): void {
   const { budgets } = ctx.config;
   if (budgets.maxTokensPerRun !== undefined) {
     const total = ctx.state.inputTokens + ctx.state.outputTokens;
@@ -320,15 +338,18 @@ function checkTokenAndCostBudget(ctx: StepContext): void {
     }
   }
   if (budgets.maxCostUsd !== undefined) {
-    // The planner's per-token prices are guaranteed present here:
-    // checkMaxCostUsdConfigured runs once, up front, before driveQaTest's
-    // very first call, and throws the same config error if they're
-    // missing — this function can't be reached with maxCostUsd set and
-    // no prices (finding L4).
     const planner = ctx.config.models.planner;
+    if (
+      planner.costPerInputTokenUsd === undefined ||
+      planner.costPerOutputTokenUsd === undefined
+    ) {
+      throw new Error(
+        'budgets.maxCostUsd is set but models.planner is missing costPerInputTokenUsd/costPerOutputTokenUsd',
+      );
+    }
     ctx.state.costUsd =
-      ctx.state.inputTokens * planner.costPerInputTokenUsd! +
-      ctx.state.outputTokens * planner.costPerOutputTokenUsd!;
+      ctx.state.inputTokens * planner.costPerInputTokenUsd +
+      ctx.state.outputTokens * planner.costPerOutputTokenUsd;
     if (ctx.state.costUsd > budgets.maxCostUsd) {
       throw new Error(
         `exceeded maxCostUsd (${budgets.maxCostUsd}): spent $${ctx.state.costUsd.toFixed(6)}`,
