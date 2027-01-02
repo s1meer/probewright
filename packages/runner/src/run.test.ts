@@ -294,6 +294,54 @@ describe('runBatch', () => {
     );
   });
 
+  it('records subresourceHosts (host + count) in the accepted trace and the result', async () => {
+    const traceDir = join(baseDir, 'traces');
+    const config = makeConfig();
+    const actions: Action[] = [
+      { kind: 'navigate', url: 'https://app.example.com/login' },
+    ];
+    const subresourceHosts = [
+      { host: 'cdn.tailwindcss.com', count: 1 },
+      { host: 'db.onlinewebfonts.com', count: 2 },
+    ];
+    const launchBrowser = vi.fn(async () => ({
+      warnings: [],
+      subresourceHosts,
+    }));
+
+    const result = await runBatch({ actions, config, traceDir, launchBrowser });
+
+    expect(result).toEqual({
+      status: 'accepted',
+      tracePath: join(traceDir, 'trace.json'),
+      subresourceHosts,
+    });
+    expect(await readTrace(join(traceDir, 'trace.json'))).toEqual({
+      batch: 'accepted',
+      subresourceHosts,
+    });
+  });
+
+  it('omits subresourceHosts from the trace and result when nothing was contacted', async () => {
+    const traceDir = join(baseDir, 'traces');
+    const config = makeConfig();
+    const actions: Action[] = [];
+    const launchBrowser = vi.fn(async () => ({
+      warnings: [],
+      subresourceHosts: [],
+    }));
+
+    const result = await runBatch({ actions, config, traceDir, launchBrowser });
+
+    expect(result).toEqual({
+      status: 'accepted',
+      tracePath: join(traceDir, 'trace.json'),
+    });
+    expect(await readTrace(join(traceDir, 'trace.json'))).toEqual({
+      batch: 'accepted',
+    });
+  });
+
   it('still rejects with the original violation if the trace rewrite fails', async () => {
     const traceDir = join(baseDir, 'traces');
     const config = makeConfig();

@@ -67,6 +67,22 @@ describe('examples/live-sameerray: parse + policy (no browser, no model)', () =>
     ]);
   });
 
+  it('subresourceHosts lists exactly the three third-party hosts the real page loads, and none overlaps allowedHosts', () => {
+    expect(config.scope.subresourceHosts).toEqual([
+      'cdn.tailwindcss.com',
+      'db.onlinewebfonts.com',
+      'd8j0ntlcm91z4.cloudfront.net',
+    ]);
+    for (const host of config.scope.subresourceHosts) {
+      expect(
+        hostAllowed(`https://${host}/`, config.scope.subresourceHosts),
+      ).toBe(true);
+      expect(hostAllowed(`https://${host}/`, config.scope.allowedHosts)).toBe(
+        false,
+      );
+    }
+  });
+
   it.each(QA_FILES)('%s parses into exactly one in-scope test', (name) => {
     const file = parseQaFile(readLive(name));
     expect(file.tests).toHaveLength(1);
@@ -104,6 +120,24 @@ describe('examples/live-sameerray: parse + policy (no browser, no model)', () =>
 
       for (const url of urls) {
         expect(hostAllowed(url, config.scope.allowedHosts)).toBe(true);
+      }
+    },
+  );
+
+  it.each(QA_FILES)(
+    '%s: no Navigate step or URL ever targets a subresourceHosts host',
+    (name) => {
+      const file = parseQaFile(readLive(name));
+      const navigateTargets = file.tests
+        .flatMap((test) => test.steps)
+        .map((step) => NAVIGATE_PATTERN.exec(step.text)?.[1])
+        .filter((target): target is string => target !== undefined)
+        .map((target) => new URL(target, config.baseUrl).toString());
+      const lines = file.tests.flatMap((test) => allStepLines(test.steps));
+      const urls = lines.flatMap((line) => line.match(URL_PATTERN) ?? []);
+
+      for (const url of [...navigateTargets, ...urls]) {
+        expect(hostAllowed(url, config.scope.subresourceHosts)).toBe(false);
       }
     },
   );

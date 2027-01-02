@@ -7,6 +7,7 @@ type Handler = (...args: unknown[]) => unknown;
 interface FakeRequest {
   url: () => string;
   method: () => string;
+  resourceType: () => string;
   isNavigationRequest: () => boolean;
 }
 
@@ -108,10 +109,14 @@ vi.mock('playwright', () => ({
   },
 }));
 
-function makeConfig(): QaConfig {
+function makeConfig(subresourceHosts: string[] = []): QaConfig {
   return parseQaConfig({
     baseUrl: 'https://allowed.test',
-    scope: { allowedHosts: ['allowed.test'], authorizedBy: 'tester' },
+    scope: {
+      allowedHosts: ['allowed.test'],
+      authorizedBy: 'tester',
+      subresourceHosts,
+    },
     budgets: { maxStepsPerRun: 40, maxActionsPerBatch: 8 },
     models: {
       planner: { provider: 'p', model: 'm' },
@@ -121,10 +126,10 @@ function makeConfig(): QaConfig {
   });
 }
 
-async function loadGuard(): Promise<
-  (route: FakeRoute, request: FakeRequest) => Promise<void>
-> {
-  await launchBrowser(makeConfig(), []);
+async function loadGuard(
+  subresourceHosts: string[] = [],
+): Promise<(route: FakeRoute, request: FakeRequest) => Promise<void>> {
+  await launchBrowser(makeConfig(subresourceHosts), []);
   const registration = harness.routes.at(-1);
   if (!registration) throw new Error('route handler was not registered');
   expect(registration.pattern).toBe('**/*');
@@ -164,11 +169,16 @@ async function expectFulfilledWithPeek(route: FakeRoute): Promise<void> {
 
 function makeRequest(
   url: string,
-  options: { method?: string; navigation?: boolean } = {},
+  options: {
+    method?: string;
+    navigation?: boolean;
+    resourceType?: string;
+  } = {},
 ): FakeRequest {
   return {
     url: () => url,
     method: () => options.method ?? 'GET',
+    resourceType: () => options.resourceType ?? 'document',
     isNavigationRequest: () => options.navigation ?? false,
   };
 }
@@ -300,7 +310,13 @@ describe('installScopeGuard branch coverage', () => {
       'not a url',
       'https://evil.example/',
     ]) {
-      expect(() => requestHandler?.({ url: () => url })).not.toThrow();
+      expect(() =>
+        requestHandler?.({
+          url: () => url,
+          method: () => 'GET',
+          resourceType: () => 'document',
+        }),
+      ).not.toThrow();
     }
 
     // Main-frame framenavigated filter: subframe ignored, non-http and
@@ -417,6 +433,140 @@ describe('installScopeGuard branch coverage', () => {
     await routeHandler(
       route,
       makeRequest('http://allowed.test/submit', { method: 'POST' }),
+    );
+
+    expect(route.fetch).toHaveBeenCalledWith({ maxRedirects: 0 });
+    await expectFulfilledWithPeek(route);
+  });
+});
+
+describe('installScopeGuard: subresourceHosts (Week 5 Round 3a)', () => {
+  const cdnHost = 'cdn.example.test';
+
+  it('fulfills a GET script/stylesheet/font/image/media request to a subresourceHosts-only host', async () => {
+    const routeHandler = await loadGuard([cdnHost]);
+
+    for (const resourceType of [
+      'script',
+      'stylesheet',
+      'font',
+      'image',
+      'media',
+    ]) {
+      const route = makeRoute({ status: 200, headers: {} });
+      await routeHandler(
+        route,
+        makeRequest(`https://${cdnHost}/asset`, {
+          method: 'GET',
+          resourceType,
+        }),
+      );
+      expect(route.fetch).toHaveBeenCalledWith({ maxRedirects: 0 });
+      await expectFulfilledWithPeek(route);
+    }
+  });
+
+  it('blocks document navigation to a subresourceHosts-only host', async () => {
+    const routeHandler = await loadGuard([cdnHost]);
+    const route = makeRoute();
+
+    await routeHandler(
+      route,
+      makeRequest(`https://${cdnHost}/`, {
+        method: 'GET',
+        resourceType: 'document',
+      }),
+    );
+
+    expect(route.abort).toHaveBeenCalledWith('blockedbyclient');
+    expect(route.fetch).not.toHaveBeenCalled();
+    expect(route.continue).not.toHaveBeenCalled();
+    expect(route.fulfill).not.toHaveBeenCalled();
+  });
+
+  it('blocks fetch/xhr to a subresourceHosts-only host even as a GET', async () => {
+    const routeHandler = await loadGuard([cdnHost]);
+
+    for (const resourceType of ['fetch', 'xhr', 'websocket']) {
+      const route = makeRoute();
+      await routeHandler(
+        route,
+        makeRequest(`https://${cdnHost}/api`, {
+          method: 'GET',
+          resourceType,
+        }),
+      );
+      expect(route.abort).toHaveBeenCalledWith('blockedbyclient');
+      expect(route.fetch).not.toHaveBeenCalled();
+    }
+  });
+
+  it('blocks a non-GET request to a subresourceHosts-only host even for an allowed resource type', async () => {
+    const routeHandler = await loadGuard([cdnHost]);
+    const route = makeRoute();
+
+    await routeHandler(
+      route,
+      makeRequest(`https://${cdnHost}/asset.js`, {
+        method: 'POST',
+        resourceType: 'script',
+      }),
+    );
+
+    expect(route.abort).toHaveBeenCalledWith('blockedbyclient');
+    expect(route.fetch).not.toHaveBeenCalled();
+  });
+
+  it('still blocks a host in neither allowedHosts nor subresourceHosts', async () => {
+    const routeHandler = await loadGuard([cdnHost]);
+    const route = makeRoute();
+
+    await routeHandler(
+      route,
+      makeRequest('https://evil.example/asset.js', {
+        method: 'GET',
+        resourceType: 'script',
+      }),
+    );
+
+    expect(route.abort).toHaveBeenCalledWith('blockedbyclient');
+    expect(route.fetch).not.toHaveBeenCalled();
+  });
+
+  it('blocks an in-scope GET script that redirects to an off-scope host', async () => {
+    const routeHandler = await loadGuard([cdnHost]);
+    const route = makeRoute({
+      status: 302,
+      headers: { location: 'https://evil.example/asset.js' },
+    });
+
+    await routeHandler(
+      route,
+      makeRequest(`https://${cdnHost}/asset.js`, {
+        method: 'GET',
+        resourceType: 'script',
+      }),
+    );
+
+    expect(route.fetch).toHaveBeenCalledWith({ maxRedirects: 0 });
+    expect(route.abort).toHaveBeenCalledWith('blockedbyclient');
+    expect(route.fulfill).not.toHaveBeenCalled();
+  });
+
+  it('fulfills a GET script that redirects from one subresourceHosts host to another', async () => {
+    const otherCdnHost = 'cdn2.example.test';
+    const routeHandler = await loadGuard([cdnHost, otherCdnHost]);
+    const route = makeRoute({
+      status: 302,
+      headers: { location: `https://${otherCdnHost}/asset.js` },
+    });
+
+    await routeHandler(
+      route,
+      makeRequest(`https://${cdnHost}/asset.js`, {
+        method: 'GET',
+        resourceType: 'script',
+      }),
     );
 
     expect(route.fetch).toHaveBeenCalledWith({ maxRedirects: 0 });

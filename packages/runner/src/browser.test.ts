@@ -10,6 +10,7 @@ import { parseQaConfig, type Action, type QaConfig } from '@probewright/core';
 import { createServer } from '@probewright/demo-app';
 import {
   classifyFrameNavigation,
+  classifyRequest,
   launchBrowser,
   openScopedSession,
   type ScopedSession,
@@ -1051,6 +1052,56 @@ describe('browser adapter', () => {
   );
 
   it(
+    'records a real subresourceHosts GET (host + count) in session.subresourceHits',
+    async () => {
+      // A second server on the SAME port, bound to the IPv6 loopback
+      // (::1) instead of 127.0.0.1 — 'localhost' resolves to ::1 here,
+      // so it's a genuinely different host per the scope guard while
+      // still reaching a real, reachable server (proves the real
+      // classifyRequest + recordSubresourceHit wiring, not just the
+      // pure function or a mock route handler).
+      const assetServer = http.createServer((_req, res) => {
+        res.writeHead(200, {
+          'Content-Type': 'application/javascript; charset=utf-8',
+        });
+        res.end('// ok\n');
+      });
+      await new Promise<void>((resolve, reject) => {
+        assetServer.once('error', reject);
+        assetServer.listen(port, '::1', () => resolve());
+      });
+
+      try {
+        const subresourceConfig = parseQaConfig({
+          ...config,
+          scope: { ...config.scope, subresourceHosts: ['localhost'] },
+        });
+        const session = await openScopedSession(subresourceConfig);
+        sessions.push(session);
+
+        await runActions(session, [
+          { kind: 'navigate', url: `http://127.0.0.1:${port}/login` },
+        ]);
+        await session.page.addScriptTag({
+          url: `http://localhost:${port}/asset.js`,
+        });
+        await session.page.addScriptTag({
+          url: `http://localhost:${port}/asset.js`,
+        });
+
+        expect(Object.fromEntries(session.subresourceHits)).toEqual({
+          localhost: 2,
+        });
+      } finally {
+        await new Promise<void>((resolve) =>
+          assetServer.close(() => resolve()),
+        );
+      }
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
     'fails a malformed redirect Location header fast and clearly, instead of hanging',
     async () => {
       const traceDir = await mkdtemp(
@@ -1106,6 +1157,7 @@ describe('browser adapter', () => {
     async () => {
       await expect(launchBrowser(config, loginActions())).resolves.toEqual({
         warnings: [],
+        subresourceHosts: [],
       });
     },
     TIMEOUT_MS,
@@ -1229,5 +1281,102 @@ describe('classifyFrameNavigation', () => {
     expect(
       classifyFrameNavigation('https://evil.example/', false, allowedHosts),
     ).toEqual({ kind: 'warning', url: 'https://evil.example/' });
+  });
+});
+
+describe('classifyRequest', () => {
+  const allowedHosts = ['127.0.0.1'];
+  const subresourceHosts = ['cdn.example.test'];
+  const subresourceTypes = ['script', 'stylesheet', 'font', 'image', 'media'];
+
+  it('allows any method/resourceType on an allowedHosts host', () => {
+    for (const method of ['GET', 'POST', 'HEAD']) {
+      for (const resourceType of [
+        'document',
+        'fetch',
+        'xhr',
+        'websocket',
+        'script',
+      ]) {
+        expect(
+          classifyRequest(
+            'http://127.0.0.1/page',
+            method,
+            resourceType,
+            allowedHosts,
+            subresourceHosts,
+          ),
+        ).toBe('allowed');
+      }
+    }
+  });
+
+  it.each(subresourceTypes)(
+    'allows GET %s on a subresourceHosts-only host',
+    (resourceType) => {
+      expect(
+        classifyRequest(
+          'https://cdn.example.test/asset',
+          'GET',
+          resourceType,
+          allowedHosts,
+          subresourceHosts,
+        ),
+      ).toBe('allowed-subresource');
+    },
+  );
+
+  it.each(subresourceTypes)(
+    'still violates for POST %s on a subresourceHosts-only host',
+    (resourceType) => {
+      expect(
+        classifyRequest(
+          'https://cdn.example.test/asset',
+          'POST',
+          resourceType,
+          allowedHosts,
+          subresourceHosts,
+        ),
+      ).toBe('violation');
+    },
+  );
+
+  it.each(['document', 'fetch', 'xhr', 'websocket', 'other'])(
+    'violates for GET %s on a subresourceHosts-only host',
+    (resourceType) => {
+      expect(
+        classifyRequest(
+          'https://cdn.example.test/asset',
+          'GET',
+          resourceType,
+          allowedHosts,
+          subresourceHosts,
+        ),
+      ).toBe('violation');
+    },
+  );
+
+  it('violates for a host in neither allowedHosts nor subresourceHosts', () => {
+    expect(
+      classifyRequest(
+        'https://evil.example/asset.js',
+        'GET',
+        'script',
+        allowedHosts,
+        subresourceHosts,
+      ),
+    ).toBe('violation');
+  });
+
+  it('violates for a non-http(s) URL', () => {
+    expect(
+      classifyRequest(
+        'data:text/html,ok',
+        'GET',
+        'script',
+        allowedHosts,
+        subresourceHosts,
+      ),
+    ).toBe('violation');
   });
 });
