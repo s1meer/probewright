@@ -910,6 +910,78 @@ describe('driveQaTest', () => {
     },
     TIMEOUT_MS,
   );
+
+  it(
+    'integration: clicks the real id-less "Projects" nav anchor, hash becomes #projects (Week 5 Round 3c)',
+    async () => {
+      const test = {
+        title: 'nav anchors: good click',
+        body: '',
+        steps: [
+          {
+            text: '1. Navigate to /nav-anchors',
+            line: 1,
+            expects: [],
+            rules: [],
+          },
+          {
+            text: '2. Click the Projects nav link',
+            line: 2,
+            expects: [],
+            rules: [],
+          },
+        ],
+      };
+
+      const result = await driveQaTest({
+        test,
+        frontMatter: {},
+        config,
+        session,
+        model: fakeModel,
+      });
+
+      expect(result.stepsRun).toBe(2);
+      expect(result.status).toBe('UNVERIFIED');
+      expect(new URL(session.page.url()).hash).toBe('#projects');
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    "integration: a broken nav anchor click fails the step, it doesn't silently pass (Week 5 Round 3c)",
+    async () => {
+      const test = {
+        title: 'nav anchors: broken click',
+        body: '',
+        steps: [
+          {
+            text: '1. Navigate to /nav-anchors',
+            line: 1,
+            expects: [],
+            rules: [],
+          },
+          {
+            text: '2. Click the Broken nav link',
+            line: 2,
+            expects: [],
+            rules: [],
+          },
+        ],
+      };
+
+      await expect(
+        driveQaTest({
+          test,
+          frontMatter: {},
+          config,
+          session,
+          model: fakeModel,
+        }),
+      ).rejects.toThrow("clicked the wrong element or anchor didn't scroll");
+    },
+    TIMEOUT_MS,
+  );
 });
 
 describe('accessibleName', () => {
