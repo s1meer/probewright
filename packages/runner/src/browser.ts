@@ -334,9 +334,13 @@ interface ScopeGuard {
   // stands out immediately (Week 5 Round 3a). Same Map reference
   // throughout the session's life, like warnings above.
   subresourceHits: Map<string, number>;
-  // Every in-scope request this session made (never subresources, never
-  // violations), in request order. Same array reference throughout the
-  // session's life, like warnings/subresourceHits above.
+  // Every request classified 'allowed' this session (allowedHosts —
+  // never a violation, and never a subresourceHosts-allowance hit,
+  // which is what subresourceHits above is for). A same-origin static
+  // asset still counts here, since it's a real request to an allowed
+  // host, just not routed through the subresource allowance. In
+  // request order; same array reference throughout the session's life,
+  // like warnings/subresourceHits above.
   endpoints: RequestEndpoint[];
 }
 
