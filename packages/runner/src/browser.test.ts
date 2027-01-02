@@ -63,6 +63,11 @@ describe('browser adapter', () => {
         res.end();
         return;
       }
+      if (pathname === '/malformed-redirect') {
+        res.writeHead(302, { Location: 'http://' });
+        res.end();
+        return;
+      }
       if (req.method === 'GET' && pathname === '/post-redirect-form') {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         res.end(`<!doctype html>
@@ -1036,6 +1041,57 @@ describe('browser adapter', () => {
         expect(JSON.parse(traceText)).toEqual({
           batch: 'accepted',
           warnings: [expectedWarning],
+        });
+      } finally {
+        await rm(traceDir, { recursive: true, force: true });
+      }
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'fails a malformed redirect Location header fast and clearly, instead of hanging',
+    async () => {
+      const traceDir = await mkdtemp(
+        join(tmpdir(), 'probewright-malformed-redirect-'),
+      );
+      try {
+        const startedAt = Date.now();
+        let caught: unknown;
+        try {
+          await runBatch({
+            actions: [
+              {
+                kind: 'navigate',
+                url: `http://127.0.0.1:${port}/malformed-redirect`,
+              },
+            ],
+            config,
+            traceDir,
+            launchBrowser,
+          });
+        } catch (error) {
+          caught = error;
+        }
+        const elapsedMs = Date.now() - startedAt;
+
+        // Playwright's own navigation timeout is 30s+; failing this well
+        // under that proves the step errored out instead of hanging on it.
+        expect(elapsedMs).toBeLessThan(10_000);
+
+        expect(caught).toBeInstanceOf(OffScopeRequestError);
+        const error = caught as OffScopeRequestError;
+        const requestUrl = `http://127.0.0.1:${port}/malformed-redirect`;
+        expect(error.url).toBe(requestUrl);
+        expect(error.message).toBe(
+          `malformed redirect Location header on ${requestUrl}: "http://"`,
+        );
+
+        const traceText = await readFile(join(traceDir, 'trace.json'), 'utf8');
+        expect(JSON.parse(traceText)).toEqual({
+          batch: 'refused',
+          index: -1,
+          reason: `malformed redirect Location header on ${requestUrl}: "http://"`,
         });
       } finally {
         await rm(traceDir, { recursive: true, force: true });

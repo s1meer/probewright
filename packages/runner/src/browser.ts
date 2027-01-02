@@ -199,10 +199,12 @@ function installScopeGuard(
     }
   }
 
-  function reportViolation(url: string): void {
+  function reportViolation(url: string, message?: string): void {
     if (reported) return;
     reported = true;
-    reject(new OffScopeRequestError(url, `off-scope request: ${url}`));
+    reject(
+      new OffScopeRequestError(url, message ?? `off-scope request: ${url}`),
+    );
   }
 
   function watchPage(page: Page): void {
@@ -265,7 +267,23 @@ function installScopeGuard(
       const status = peek.status();
       const location = peek.headers()['location'];
       if (status >= 300 && status < 400 && location !== undefined) {
-        const target = isHttpUrl(new URL(location, request.url()).toString());
+        let resolvedLocation: URL;
+        try {
+          resolvedLocation = new URL(location, request.url());
+        } catch {
+          // Malformed Location on an otherwise in-scope response — can't
+          // tell where this would go, so fail closed the same way an
+          // unresolvable peek does (review/2027-01-01-week4-review.md,
+          // finding L1), instead of leaving the request to hang until
+          // Playwright's own timeout.
+          reportViolation(
+            requestUrl.toString(),
+            `malformed redirect Location header on ${requestUrl.toString()}: ${JSON.stringify(location)}`,
+          );
+          await route.abort('blockedbyclient');
+          return;
+        }
+        const target = isHttpUrl(resolvedLocation.toString());
         if (
           target &&
           !hostAllowed(target.toString(), config.scope.allowedHosts)
