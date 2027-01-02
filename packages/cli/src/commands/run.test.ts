@@ -221,6 +221,38 @@ describe('runCommand', () => {
     TIMEOUT_MS,
   );
 
+  it(
+    'reports UNVERIFIED with a fix-it message for a missing secret, not FAIL — and does not fail the exit code for it (item 6)',
+    async () => {
+      delete process.env.LOGIN_PASSWORD;
+      writeConfig(dir, `http://127.0.0.1:${port}`);
+      writeFileSync(
+        join(dir, 'missing-secret.qa.md'),
+        [
+          '---',
+          'baseUrl: https://app.example.com',
+          'authorizedBy: s1meer',
+          'secrets: [LOGIN_PASSWORD]',
+          '---',
+          '## Login with a secret that was never set',
+          '',
+          '1. Navigate to /login',
+          '2. Fill the password field with the login password',
+          '',
+        ].join('\n'),
+      );
+
+      const io = collectingIO();
+      const code = await runCommand(dir, {}, io);
+
+      expect(code).toBe(0);
+      const output = io.lines.join('');
+      expect(output).toContain('UNVERIFIED (set LOGIN_PASSWORD to run this)');
+      expect(output).not.toContain('FAIL');
+    },
+    TIMEOUT_MS,
+  );
+
   it('fails clearly when probewright.config is missing', async () => {
     const io = collectingIO();
     const code = await runCommand(dir, {}, io);

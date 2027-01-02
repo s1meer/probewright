@@ -15,7 +15,7 @@ import {
 import { parseQaConfig, parseQaFile, type QaConfig } from '@probewright/core';
 import { createServer, setTestOnlyFeeBug } from '@probewright/demo-app';
 import { openScopedSession, type ScopedSession } from './browser.js';
-import { OffScopeRequestError } from './errors.js';
+import { MissingSecretError, OffScopeRequestError } from './errors.js';
 import {
   accessibleName,
   checkTokenAndCostBudget,
@@ -818,6 +818,44 @@ describe('driveQaTest', () => {
           model: secretFillModel,
         }),
       ).rejects.toThrow(/secret env var not set/);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'throws MissingSecretError (not a plain Error) naming the unset secret, for a caller that wants to tell this apart from a real violation',
+    async () => {
+      vi.stubEnv('LOGIN_PASSWORD', '');
+      const secretFillModel: ModelAdapter = {
+        async generate() {
+          return {
+            text: JSON.stringify({
+              kind: 'fill',
+              ref: '#password',
+              value: '{{LOGIN_PASSWORD}}',
+              secret: true,
+            }),
+            usage: { inputTokens: 1, outputTokens: 1 },
+          };
+        },
+      };
+
+      const qaFile = parseQaFile(readLoginQaFile(), {
+        knownRuleNames: new Set(['credentials-not-logged']),
+      });
+      const test = qaFile.tests[0]!;
+      const oneStepTest = { ...test, steps: test.steps.slice(2, 3) };
+
+      const error: unknown = await driveQaTest({
+        test: oneStepTest,
+        frontMatter: qaFile.frontMatter,
+        config,
+        session,
+        model: secretFillModel,
+      }).catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(MissingSecretError);
+      expect((error as MissingSecretError).secretName).toBe('LOGIN_PASSWORD');
     },
     TIMEOUT_MS,
   );
