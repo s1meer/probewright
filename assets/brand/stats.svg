@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="180" viewBox="0 0 1280 180" role="img" aria-labelledby="pw-stats-title">
+  <title id="pw-stats-title">Probewright stats: 397 tests passing, 97.7% coverage, 4 model providers</title>
+  <rect x="0" y="0" width="1280" height="180" fill="#0B1B2B"/>
+
+  <g transform="translate(0, 0)">
+    <rect x="0" y="0" width="380" height="180" rx="12" fill="#11263B"/>
+    <text x="190" y="92" text-anchor="middle" font-size="56" font-weight="700" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">397</text>
+    <text x="190" y="136" text-anchor="middle" font-size="22" fill="#9FB3C8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">tests passing</text>
+    <rect x="165" y="152" width="50" height="4" rx="2" fill="#22C55E"/>
+  </g>
+
+  <g transform="translate(450, 0)">
+    <rect x="0" y="0" width="380" height="180" rx="12" fill="#11263B"/>
+    <text x="190" y="92" text-anchor="middle" font-size="56" font-weight="700" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">97.7%</text>
+    <text x="190" y="136" text-anchor="middle" font-size="22" fill="#9FB3C8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">coverage</text>
+    <rect x="165" y="152" width="50" height="4" rx="2" fill="#22C55E"/>
+  </g>
+
+  <g transform="translate(900, 0)">
+    <rect x="0" y="0" width="380" height="180" rx="12" fill="#11263B"/>
+    <text x="190" y="92" text-anchor="middle" font-size="56" font-weight="700" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">4</text>
+    <text x="190" y="136" text-anchor="middle" font-size="22" fill="#9FB3C8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">model providers</text>
+    <rect x="165" y="152" width="50" height="4" rx="2" fill="#22C55E"/>
+  </g>
+</svg>
