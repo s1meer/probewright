@@ -38,7 +38,11 @@ export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function isLocalHost(hostname: string): boolean {
+// Exported for reuse by interactive.ts's own live-run confirmation
+// gate, which decides whether to ask at all before this module's own
+// liveRunRefusalReason ever runs — not a second, separately-maintained
+// notion of "local".
+export function isLocalHost(hostname: string): boolean {
   // URL#hostname renders a literal IPv6 address with its brackets kept
   // (e.g. "[::1]"), unlike the bare form most people type.
   return (

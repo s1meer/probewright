@@ -8,6 +8,7 @@ main(
     stderr: (line) => process.stderr.write(line),
   },
   process.cwd(),
+  process.stdin,
 ).then(
   (code) => process.exit(code),
   (error: unknown) => {

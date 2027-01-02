@@ -6,3 +6,8 @@ export { runCommand } from './commands/run.js';
 export type { RunOptions, RunIO, RunTestSummary } from './commands/run.js';
 export { initCommand } from './commands/init.js';
 export type { InitOptions, InitIO } from './commands/init.js';
+export { runInteractive } from './commands/interactive.js';
+export type {
+  InteractiveIO,
+  RunInteractiveOptions,
+} from './commands/interactive.js';
