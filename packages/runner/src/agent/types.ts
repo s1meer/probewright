@@ -2,10 +2,12 @@ import type { QaConfig } from '@probewright/core';
 import type { CheckRecord } from '../assertions.js';
 import type { ModelAdapter } from '../model/types.js';
 
-// Week 6 Round 1 implements exactly one role — the deterministic,
-// zero-LLM surface-map explorer (agent/explorer.ts). More roles land in
-// later rounds; this union grows then, not speculatively now.
-export type AgentRole = 'explorer';
+// Week 6 Round 1 implemented exactly one role — the deterministic,
+// zero-LLM surface-map explorer (agent/explorer.ts). Round 2 adds four
+// more: flow (agent/flow.ts), logic (agent/logic.ts), passive-security
+// (agent/passiveSecurity.ts), and authz (agent/authz.ts).
+export type AgentRole =
+  'explorer' | 'flow' | 'logic' | 'passive-security' | 'authz';
 
 // One thing a single agent observed — a link/form field it found on a
 // page, or an endpoint its session actually requested. Not necessarily
@@ -44,6 +46,20 @@ export interface RunBoard {
    * newly recorded. */
   recordExchange(exchange: ObservedExchange): boolean;
   recordCheck(check: CheckRecord): void;
+}
+
+// The minimal shape every worker (agent/flow.ts, agent/logic.ts,
+// agent/passiveSecurity.ts, agent/authz.ts) needs from the pool: the
+// shared board and the target's own config. agent/coordinator.ts's
+// WorkerContext extends this with callModel/readOnly for the one role
+// (flow) that actually calls a model — every other role's function
+// signature stays narrowed to just this, so a test for them never has
+// to fabricate a fake callModel it'll never use. A full WorkerContext
+// satisfies this structurally, so runWorkerPool's own context can be
+// passed to any worker function unchanged.
+export interface WorkerBoardContext {
+  readonly board: RunBoard;
+  readonly qaConfig: QaConfig;
 }
 
 export interface AutonomousConfig {

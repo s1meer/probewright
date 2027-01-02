@@ -1,11 +1,14 @@
-import type { QaConfig } from '@probewright/core';
 import {
   checkTokenAndCostBudget,
   type DriveTestResult,
   type TokenAndCostBudgetContext,
 } from '../driveTest.js';
 import type { ModelReply, ModelRequest } from '../model/types.js';
-import type { AutonomousConfig, RunBoard } from './types.js';
+import type {
+  AutonomousConfig,
+  RunBoard,
+  WorkerBoardContext,
+} from './types.js';
 
 const DEFAULT_MAX_CONCURRENCY = 2;
 const MAX_CONCURRENCY_CAP = 3;
@@ -47,9 +50,7 @@ function emptyUsageState(): DriveTestResult {
 // (the one place shared-budget accounting and the abort flag apply)
 // and every per-agent step ceiling is enforced the same way for every
 // task, regardless of what that task actually does with it.
-export interface WorkerContext {
-  readonly board: RunBoard;
-  readonly qaConfig: QaConfig;
+export interface WorkerContext extends WorkerBoardContext {
   // Advisory at this layer — the pool has no generic notion of a
   // "mutating action" to intercept, so it's on each task to check this
   // before doing anything that writes to the target. Defaults to true;
