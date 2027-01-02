@@ -111,6 +111,9 @@ describe('driveQaTest', () => {
       // The real secret never reached the model: fakeAdapter only ever
       // sees secretNames, never a value, and the resolved real value only
       // existed inside driveTest's own process, never serialized anywhere.
+      // Every step ran, but Expect:/rule: lines still aren't executed
+      // this round — 'UNVERIFIED', not 'PASS' (Week 5 Round 3c).
+      expect(result.status).toBe('UNVERIFIED');
     },
     TIMEOUT_MS,
   );

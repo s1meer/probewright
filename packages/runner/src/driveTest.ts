@@ -25,7 +25,20 @@ export interface DriveTestOptions {
   model: ModelAdapter;
 }
 
+// 'PASS' is reserved for once Expect:/rule: lines are actually executed
+// and every one of them held — not yet this round (Week 5 Round 3c),
+// so driveQaTest never produces it today. A run that completes every
+// step without throwing is 'UNVERIFIED': the steps ran, but nothing
+// was checked. 'FAIL' names a step that threw; driveQaTest itself still
+// throws rather than returning a FAIL result (unchanged, to keep every
+// existing budget/policy/parse-error test's `.rejects.toThrow(...)`
+// working) — a caller that wants a FAIL value in its own trace/summary
+// catches that throw and records it there, same as this round's own
+// live-run report does.
+export type DriveTestStatus = 'PASS' | 'UNVERIFIED' | 'FAIL';
+
 export interface DriveTestResult {
+  status: DriveTestStatus;
   stepsRun: number;
   modelCalls: number;
   inputTokens: number;
@@ -52,6 +65,7 @@ export async function driveQaTest(
   const vars = extractStringMap(frontMatter, 'vars');
   const secretNames = extractStringArray(frontMatter, 'secrets');
   const state: DriveTestResult = {
+    status: 'UNVERIFIED',
     stepsRun: 0,
     modelCalls: 0,
     inputTokens: 0,
