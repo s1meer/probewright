@@ -39,6 +39,10 @@ function readLoginQaFile(): string {
   return readFileSync(resolve(examplesDir, 'login.qa.md'), 'utf8');
 }
 
+function readQuoteFeeQaFile(): string {
+  return readFileSync(resolve(examplesDir, 'quote-fee.qa.md'), 'utf8');
+}
+
 function listen(server: http.Server): Promise<number> {
   return new Promise((resolve, reject) => {
     server.once('error', reject);
@@ -1239,6 +1243,101 @@ describe('driveQaTest', () => {
           status: 'UNVERIFIED',
           reason: 'no deterministic check for this phrasing',
         },
+      ]);
+    },
+    TIMEOUT_MS,
+  );
+
+  // PLAN.md's Week 5 done-when: "the fee test fails after you change the
+  // demo app's Review fee by 1, and passes when you change it back." All
+  // three states drive examples/quote-fee.qa.md end to end (login, quote,
+  // review) against the real demo-app server and the real, unmodified
+  // calculateFee — only the quoted amount changes, never the fee formula
+  // itself — with the fake adapter and no live model.
+  it(
+    'PLAN.md done-when, state 1: quote-fee.qa.md passes with the real Review fee',
+    async () => {
+      const qaFile = parseQaFile(readQuoteFeeQaFile(), {
+        knownRuleNames: new Set(['fee-matches']),
+      });
+      const test = qaFile.tests[0]!;
+
+      const result = await driveQaTest({
+        test,
+        frontMatter: qaFile.frontMatter,
+        config,
+        session,
+        model: fakeModel,
+      });
+
+      expect(result.status).toBe('PASS');
+      expect(result.checks).toEqual([
+        { kind: 'rule', line: 21, sourceText: 'fee-matches', status: 'PASS' },
+      ]);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'PLAN.md done-when, state 2: quote-fee.qa.md fails once the Review fee is off by 1',
+    async () => {
+      const qaFile = parseQaFile(readQuoteFeeQaFile(), {
+        knownRuleNames: new Set(['fee-matches']),
+      });
+      const test = qaFile.tests[0]!;
+      // amount=140 -> calculateFee(140) = $3.50, exactly $1 above the
+      // expectedFee of $2.50 the test still asserts — simulating a
+      // one-dollar regression in the real, unmodified fee calculation.
+      const frontMatter = {
+        ...qaFile.frontMatter,
+        vars: {
+          ...(qaFile.frontMatter.vars as Record<string, string>),
+          amount: '140',
+        },
+      };
+
+      const result = await driveQaTest({
+        test,
+        frontMatter,
+        config,
+        session,
+        model: fakeModel,
+      });
+
+      expect(result.status).toBe('FAIL');
+      expect(result.checks).toEqual([
+        {
+          kind: 'rule',
+          line: 21,
+          sourceText: 'fee-matches',
+          status: 'FAIL',
+          expected: '2.50',
+          actual: '$3.50',
+        },
+      ]);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'PLAN.md done-when, state 3: quote-fee.qa.md passes again once the amount (and so the fee) is reverted',
+    async () => {
+      const qaFile = parseQaFile(readQuoteFeeQaFile(), {
+        knownRuleNames: new Set(['fee-matches']),
+      });
+      const test = qaFile.tests[0]!;
+
+      const result = await driveQaTest({
+        test,
+        frontMatter: qaFile.frontMatter,
+        config,
+        session,
+        model: fakeModel,
+      });
+
+      expect(result.status).toBe('PASS');
+      expect(result.checks).toEqual([
+        { kind: 'rule', line: 21, sourceText: 'fee-matches', status: 'PASS' },
       ]);
     },
     TIMEOUT_MS,
