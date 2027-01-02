@@ -1,4 +1,10 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -48,11 +54,12 @@ function baseOptions(
   stdin: NodeJS.ReadableStream,
   config: QaConfig = fakeConfig(),
   dir = '/tmp/unused/examples/demo',
+  cwd = '/tmp/unused',
 ) {
   return {
     prompter: createPrompter(stdin, io.stdout),
     io,
-    cwd: '/tmp/unused',
+    cwd,
     today: '2027-01-02',
     dir,
     config,
@@ -192,5 +199,214 @@ describe('runReplSession', () => {
     expect(code).toBe(0);
     expect(io.errLines.join('')).toContain('Unknown command: /bogus');
     expect(io.errLines.join('')).toContain('Unknown command: /also-bogus');
+  });
+
+  describe('/help', () => {
+    it('lists every command', async () => {
+      const io = collectingIO();
+      const stdin = scriptedStdin(['/help', '/exit']);
+
+      await runReplSession(baseOptions(io, stdin));
+
+      const output = io.lines.join('');
+      for (const command of [
+        '/help',
+        '/target',
+        '/model',
+        '/budget',
+        '/runs',
+        '/agent',
+        '/exit',
+      ]) {
+        expect(output).toContain(command);
+      }
+    });
+  });
+
+  describe('/budget', () => {
+    it('prints the current target budgets', async () => {
+      const io = collectingIO();
+      const stdin = scriptedStdin(['/budget', '/exit']);
+
+      await runReplSession(baseOptions(io, stdin));
+
+      expect(io.lines.join('')).toContain(
+        'Budgets: maxStepsPerRun=40, maxActionsPerBatch=8',
+      );
+    });
+  });
+
+  describe('/runs', () => {
+    it('reports no runs yet before anything has run', async () => {
+      const io = collectingIO();
+      const stdin = scriptedStdin(['/runs', '/exit']);
+
+      await runReplSession(baseOptions(io, stdin));
+
+      expect(io.lines.join('')).toContain('No runs yet this session.');
+    });
+
+    it('lists a prior run after one goal has completed', async () => {
+      const io = collectingIO();
+      const stdin = scriptedStdin(['Navigate to /', 'n', '/runs', '/exit']);
+
+      await runReplSession(baseOptions(io, stdin));
+
+      const output = io.lines.join('');
+      expect(output).toContain('1. Navigate to /');
+      expect(output).toMatch(/1\. Navigate to \/ — \w+ \(cost \$/);
+    });
+  });
+
+  describe('/model', () => {
+    it('lists the configured planner/writer/judge adapters', async () => {
+      const io = collectingIO();
+      const stdin = scriptedStdin(['/model', '', '/exit']);
+
+      await runReplSession(baseOptions(io, stdin));
+
+      const output = io.lines.join('');
+      expect(output).toContain('planner: fake/fake');
+      expect(output).toContain('writer: fake/fake');
+      expect(output).toContain('judge: fake/fake');
+    });
+
+    it('switches the session model when given a valid provider/model', async () => {
+      const io = collectingIO();
+      const stdin = scriptedStdin([
+        '/model',
+        'gemini/gemini-3.5-flash-lite',
+        '/model',
+        '',
+        '/exit',
+      ]);
+
+      await runReplSession(baseOptions(io, stdin));
+
+      const output = io.lines.join('');
+      expect(output).toContain(
+        'Switched to gemini/gemini-3.5-flash-lite for this session.',
+      );
+      // The second /model's own listing proves the switch stuck.
+      expect(output).toContain('planner: gemini/gemini-3.5-flash-lite');
+      expect(output).toContain('writer: gemini/gemini-3.5-flash-lite');
+      expect(output).toContain('judge: gemini/gemini-3.5-flash-lite');
+    });
+
+    it('rejects an invalid provider/model and keeps the current one', async () => {
+      const io = collectingIO();
+      const stdin = scriptedStdin(['/model', 'not-a-valid-format', '/exit']);
+
+      await runReplSession(baseOptions(io, stdin));
+
+      expect(io.errLines.join('')).toContain(
+        '--model must be "provider/model"',
+      );
+    });
+
+    it('keeps the current model on real EOF (Ctrl+D) with no answer typed at all', async () => {
+      const io = collectingIO();
+      const stdin = scriptedStdin(['/model']); // stream ends right after
+
+      const code = await runReplSession(baseOptions(io, stdin));
+
+      expect(code).toBe(0);
+      expect(io.lines.join('')).not.toContain('Switched to');
+    });
+  });
+
+  describe('/target', () => {
+    let cwd: string;
+
+    beforeEach(() => {
+      cwd = mkdtempSync(join(tmpdir(), 'probewright-repl-target-'));
+    });
+
+    afterEach(() => {
+      rmSync(cwd, { recursive: true, force: true });
+    });
+
+    function writeTarget(name: string, baseUrl: string): string {
+      const dir = join(cwd, 'examples', name);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(dir, 'probewright.config'),
+        [
+          `baseUrl: ${baseUrl}`,
+          'scope:',
+          '  allowedHosts: ["127.0.0.1"]',
+          '  authorizedBy: tester',
+          'models:',
+          '  planner: { provider: fake, model: fake }',
+          '  writer: { provider: fake, model: fake }',
+          '  judge: { provider: fake, model: fake }',
+        ].join('\n'),
+      );
+      return dir;
+    }
+
+    it('switches to a different existing target and reprints the header', async () => {
+      const firstDir = writeTarget('first', 'http://127.0.0.1:1');
+      writeTarget('second', 'http://127.0.0.1:2');
+
+      const io = collectingIO();
+      const stdin = scriptedStdin(['/target', 'existing', 'second', '/exit']);
+
+      await runReplSession(baseOptions(io, stdin, fakeConfig(), firstDir, cwd));
+
+      const output = io.lines.join('');
+      expect(output).toContain('Target: http://127.0.0.1:1');
+      expect(output).toContain('Target: http://127.0.0.1:2');
+    });
+
+    it('keeps the current target when the switch is cancelled', async () => {
+      const firstDir = writeTarget('first', 'http://127.0.0.1:1');
+
+      const io = collectingIO();
+      // "existing" with no folders matching the typed name: pickOrCreateTarget/
+      // pickExistingFolder fails, /target leaves the session exactly where it was.
+      const stdin = scriptedStdin([
+        '/target',
+        'existing',
+        'does-not-exist',
+        '/budget',
+        '/exit',
+      ]);
+
+      await runReplSession(baseOptions(io, stdin, fakeConfig(), firstDir, cwd));
+
+      expect(io.lines.join('')).toContain(
+        'Budgets: maxStepsPerRun=40, maxActionsPerBatch=8',
+      );
+    });
+
+    it('keeps the current target when the pick succeeds but the live gate is declined', async () => {
+      const firstDir = writeTarget('first', 'http://127.0.0.1:1');
+      // 'localhost.' (trailing dot) is a different string from
+      // 'localhost', so isLocalHost treats it as non-local — the live
+      // gate actually fires for it.
+      writeTarget('second', 'http://localhost.:2');
+
+      const io = collectingIO();
+      const stdin = scriptedStdin([
+        '/target',
+        'existing',
+        'second',
+        'n', // declines "Run live against this non-localhost target?"
+        '/budget',
+        '/exit',
+      ]);
+
+      await runReplSession(baseOptions(io, stdin, fakeConfig(), firstDir, cwd));
+
+      const output = io.lines.join('');
+      // The second target's summary is shown once, as part of the
+      // live-confirmation prompt itself (by design, so the user can
+      // see what they're declining) — but a *successful* switch would
+      // reprint it a second time right after (handleTargetCommand's
+      // own confirmation header), which this decline never reaches.
+      expect(output.match(/Target: http:\/\/localhost\.:2/g)).toHaveLength(1);
+      expect(output).toContain('Target: http://127.0.0.1:1');
+    });
   });
 });

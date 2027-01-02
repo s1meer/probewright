@@ -202,9 +202,11 @@ export function tryLoadConfig(dir: string): QaConfig | undefined {
   }
 }
 
-export function formatTargetSummary(config: QaConfig): string {
-  const { budgets, models, scope, scan } = config;
-  const budgetParts = [
+// Reused by both the header (below) and the REPL's standalone /budget
+// command (repl.ts), rather than that command re-deriving it.
+export function formatBudgetLine(config: QaConfig): string {
+  const { budgets } = config;
+  const parts = [
     `maxStepsPerRun=${budgets.maxStepsPerRun}`,
     `maxActionsPerBatch=${budgets.maxActionsPerBatch}`,
     ...(budgets.maxTokensPerRun !== undefined
@@ -214,6 +216,11 @@ export function formatTargetSummary(config: QaConfig): string {
       ? [`maxCostUsd=${budgets.maxCostUsd}`]
       : []),
   ];
+  return `Budgets: ${parts.join(', ')}\n`;
+}
+
+export function formatTargetSummary(config: QaConfig): string {
+  const { models, scope, scan } = config;
   const subresourceLine =
     scope.subresourceHosts.length > 0
       ? `\n  subresourceHosts: ${scope.subresourceHosts.join(', ')}`
@@ -223,7 +230,7 @@ export function formatTargetSummary(config: QaConfig): string {
     `  allowedHosts: ${scope.allowedHosts.join(', ')}\n` +
     `  authorizedBy: ${scope.authorizedBy}${subresourceLine}\n` +
     `Model: ${models.planner.provider}/${models.planner.model}\n` +
-    `Budgets: ${budgetParts.join(', ')}\n` +
+    formatBudgetLine(config) +
     `Mode: ${scan.mode}\n`
   );
 }

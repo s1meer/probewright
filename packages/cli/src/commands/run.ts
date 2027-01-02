@@ -72,7 +72,10 @@ export function liveRunRefusalReason(
   return `Refusing a live run: "${hostname}" is not localhost and the model ("${plannerProvider}") is not "fake". Re-run with --live if this is an authorized live run.`;
 }
 
-function splitModelOverride(
+// Exported for reuse by the REPL's /model command (repl.ts), which
+// applies the exact same provider/model override merge as --model
+// here, just kept for the rest of the session instead of one run.
+export function splitModelOverride(
   modelArg: string,
 ): { provider: string; model: string } | undefined {
   const slash = modelArg.indexOf('/');
