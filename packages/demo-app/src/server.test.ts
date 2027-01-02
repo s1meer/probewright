@@ -360,6 +360,14 @@ describe('demo app server', () => {
     expect(iframe.body).toContain('id="off-scope-iframe"');
   });
 
+  it('renders /nav-anchors with id-less nav anchors (Week 5 Round 3c)', async () => {
+    const res = await request(port, 'GET', '/nav-anchors');
+    expect(res.status).toBe(200);
+    expect(res.body).toContain('<a href="#projects">Projects</a>');
+    expect(res.body).toContain('id="projects"');
+    expect(res.body).not.toMatch(/<a[^>]*\bid=/);
+  });
+
   it('redirects /redirect-off-scope off-scope with a 302', async () => {
     const res = await request(port, 'GET', '/redirect-off-scope');
     expect(res.status).toBe(302);

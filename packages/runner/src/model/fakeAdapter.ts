@@ -59,22 +59,24 @@ function normalizeText(text: string): string {
   return text.toLowerCase().replace(/\s+/g, '');
 }
 
-function clickAction(request: ModelRequest, buttonName: string): string {
-  const keyword = normalizeText(buttonName);
+function clickAction(request: ModelRequest, targetName: string): string {
+  const keyword = normalizeText(targetName);
   const matches = request.elements.filter((element) =>
     normalizeText(element.text).includes(keyword),
   );
   const element =
-    matches.find((candidate) => candidate.tag === 'button') ?? matches[0];
+    matches.find(
+      (candidate) => candidate.tag === 'button' || candidate.tag === 'a',
+    ) ?? matches[0];
   if (!element) {
     throw new Error(
-      `fake adapter: no element matching button "${buttonName}" in instruction: ${request.instruction}`,
+      `fake adapter: no element matching "${targetName}" in instruction: ${request.instruction}`,
     );
   }
   return JSON.stringify({
     kind: 'click',
     ref: element.ref,
-    why: `instruction requested clicking the ${keyword} button`,
+    why: `instruction requested clicking ${keyword}`,
   });
 }
 
@@ -97,10 +99,12 @@ function planAction(request: ModelRequest): string {
     return fillAction(request, field, value);
   }
 
-  const clickMatch = /^Click the (.+?) button$/.exec(instruction);
+  const clickMatch = /^Click the (.+?) (?:button|nav link|link)$/.exec(
+    instruction,
+  );
   if (clickMatch) {
-    const buttonName = clickMatch[1]!;
-    return clickAction(request, buttonName);
+    const targetName = clickMatch[1]!;
+    return clickAction(request, targetName);
   }
 
   throw new Error(

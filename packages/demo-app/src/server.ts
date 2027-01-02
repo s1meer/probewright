@@ -9,6 +9,7 @@ import { renderHistoryPage } from './pages/history.js';
 import { renderNavLinkPage } from './pages/navLink.js';
 import { renderNavPopupPage } from './pages/navPopup.js';
 import { renderNavIframePage } from './pages/navIframe.js';
+import { renderNavAnchorsPage } from './pages/navAnchors.js';
 
 export function createServer(): http.Server {
   return http.createServer((req, res) => {
@@ -123,6 +124,12 @@ export function createServer(): http.Server {
     if (method === 'GET' && pathname === '/nav-iframe') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(renderNavIframePage());
+      return;
+    }
+
+    if (method === 'GET' && pathname === '/nav-anchors') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(renderNavAnchorsPage());
       return;
     }
 

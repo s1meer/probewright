@@ -1,7 +1,13 @@
 export interface ModelElement {
-  ref: string; // CSS-selector-style ref usable by fill/click/etc.
+  ref: string; // CSS-selector-style ref usable by fill/click/etc. — a
+  // generated [data-pw-ref="..."] attribute selector, not necessarily
+  // the element's own id (Week 5 Round 3c: role/text-based collection).
   tag: string; // lowercase tag name, e.g. 'input', 'button', 'a'
   type?: string; // the element's `type` attribute when present
+  role?: string; // the element's `role` attribute when present
+  href?: string; // the element's `href` attribute when present (links)
+  idHint?: string; // the element's own id, when present — a hint only,
+  // never the ref itself; some pages have none at all.
   text: string; // accessible name: label/aria-label/placeholder/name, '' if none
 }
 
