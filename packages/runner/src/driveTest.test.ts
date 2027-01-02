@@ -310,7 +310,7 @@ describe('driveQaTest', () => {
   );
 
   it(
-    'throws a clear error when maxCostUsd is set without model prices',
+    'refuses to start the run when maxCostUsd is set without model prices, before any model call',
     async () => {
       const tightConfig = parseQaConfig({
         ...config,
@@ -324,6 +324,9 @@ describe('driveQaTest', () => {
         knownRuleNames: new Set(['credentials-not-logged']),
       });
       const test = qaFile.tests[0]!;
+      const spyModel: ModelAdapter = {
+        generate: vi.fn((request: ModelRequest) => fakeModel.generate(request)),
+      };
 
       await expect(
         driveQaTest({
@@ -331,9 +334,12 @@ describe('driveQaTest', () => {
           frontMatter: qaFile.frontMatter,
           config: tightConfig,
           session,
-          model: fakeModel,
+          model: spyModel,
         }),
-      ).rejects.toThrow(/maxCostUsd/);
+      ).rejects.toThrow(
+        /budgets\.maxCostUsd is set but models\.planner is missing costPerInputTokenUsd\/costPerOutputTokenUsd/,
+      );
+      expect(spyModel.generate).not.toHaveBeenCalled();
     },
     TIMEOUT_MS,
   );

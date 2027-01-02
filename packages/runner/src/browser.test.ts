@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseQaConfig, type Action, type QaConfig } from '@probewright/core';
 import { createServer } from '@probewright/demo-app';
 import {
+  classifyFrameNavigation,
   launchBrowser,
   openScopedSession,
   type ScopedSession,
@@ -60,6 +61,11 @@ describe('browser adapter', () => {
       if (pathname === '/self-redirect-307') {
         selfRedirectHits += 1;
         res.writeHead(307, { Location: '/self-redirect-307' });
+        res.end();
+        return;
+      }
+      if (pathname === '/malformed-redirect') {
+        res.writeHead(302, { Location: 'http://' });
         res.end();
         return;
       }
@@ -1045,6 +1051,57 @@ describe('browser adapter', () => {
   );
 
   it(
+    'fails a malformed redirect Location header fast and clearly, instead of hanging',
+    async () => {
+      const traceDir = await mkdtemp(
+        join(tmpdir(), 'probewright-malformed-redirect-'),
+      );
+      try {
+        const startedAt = Date.now();
+        let caught: unknown;
+        try {
+          await runBatch({
+            actions: [
+              {
+                kind: 'navigate',
+                url: `http://127.0.0.1:${port}/malformed-redirect`,
+              },
+            ],
+            config,
+            traceDir,
+            launchBrowser,
+          });
+        } catch (error) {
+          caught = error;
+        }
+        const elapsedMs = Date.now() - startedAt;
+
+        // Playwright's own navigation timeout is 30s+; failing this well
+        // under that proves the step errored out instead of hanging on it.
+        expect(elapsedMs).toBeLessThan(10_000);
+
+        expect(caught).toBeInstanceOf(OffScopeRequestError);
+        const error = caught as OffScopeRequestError;
+        const requestUrl = `http://127.0.0.1:${port}/malformed-redirect`;
+        expect(error.url).toBe(requestUrl);
+        expect(error.message).toBe(
+          `malformed redirect Location header on ${requestUrl}: "http://"`,
+        );
+
+        const traceText = await readFile(join(traceDir, 'trace.json'), 'utf8');
+        expect(JSON.parse(traceText)).toEqual({
+          batch: 'refused',
+          index: -1,
+          reason: `malformed redirect Location header on ${requestUrl}: "http://"`,
+        });
+      } finally {
+        await rm(traceDir, { recursive: true, force: true });
+      }
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
     'launches Chromium, runs the live login flow, and closes it',
     async () => {
       await expect(launchBrowser(config, loginActions())).resolves.toEqual({
@@ -1126,5 +1183,51 @@ describe('browser adapter', () => {
       },
       TIMEOUT_MS,
     );
+  });
+});
+
+describe('classifyFrameNavigation', () => {
+  const allowedHosts = ['127.0.0.1'];
+
+  it('ignores an in-scope main-frame URL', () => {
+    expect(
+      classifyFrameNavigation('http://127.0.0.1/dashboard', true, allowedHosts),
+    ).toEqual({ kind: 'ignore' });
+  });
+
+  it('ignores an in-scope child-frame URL', () => {
+    expect(
+      classifyFrameNavigation('http://127.0.0.1/widget', false, allowedHosts),
+    ).toEqual({ kind: 'ignore' });
+  });
+
+  it('ignores a non-http(s) URL regardless of frame', () => {
+    expect(classifyFrameNavigation('about:blank', true, allowedHosts)).toEqual({
+      kind: 'ignore',
+    });
+    expect(classifyFrameNavigation('about:blank', false, allowedHosts)).toEqual(
+      { kind: 'ignore' },
+    );
+  });
+
+  it('ignores an unparseable URL regardless of frame', () => {
+    expect(classifyFrameNavigation('::', true, allowedHosts)).toEqual({
+      kind: 'ignore',
+    });
+    expect(classifyFrameNavigation('::', false, allowedHosts)).toEqual({
+      kind: 'ignore',
+    });
+  });
+
+  it('reports an off-scope main-frame URL as a violation', () => {
+    expect(
+      classifyFrameNavigation('https://evil.example/', true, allowedHosts),
+    ).toEqual({ kind: 'violation', url: 'https://evil.example/' });
+  });
+
+  it('reports an off-scope child-frame (iframe) URL as a warning, not a violation', () => {
+    expect(
+      classifyFrameNavigation('https://evil.example/', false, allowedHosts),
+    ).toEqual({ kind: 'warning', url: 'https://evil.example/' });
   });
 });
