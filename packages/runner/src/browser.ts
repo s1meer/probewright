@@ -261,6 +261,19 @@ export function classifyRequest(
   return 'violation';
 }
 
+// Blocks name resolution, inside the browser, for every host outside scope.
+// context.route never sees WebSockets, and context.routeWebSocket does not
+// see ones opened by a Web Worker, so this is the layer that covers them.
+// HTTP(S) requests are unaffected: the route handler fetches those itself.
+// Entries that aren't plain hostnames are left out (and so stay blocked), so
+// a config value can't add rules of its own.
+export function hostResolverRules(hosts: string[]): string {
+  const excludes = hosts
+    .filter((host) => /^(\*\.)?[a-z0-9.:[\]-]+$/i.test(host))
+    .map((host) => `EXCLUDE ${host.replace(/^\[|\]$/g, '')}`);
+  return ['MAP * ~NOTFOUND', ...excludes].join(', ');
+}
+
 export type FrameNavigationOutcome =
   | { kind: 'ignore' }
   | { kind: 'violation'; url: string }
@@ -413,6 +426,18 @@ function installScopeGuard(
   // acceptable for this QA runner's small, same-origin HTML pages, not
   // safe to assume for arbitrary apps with large downloads or streaming
   // responses.
+  // WebSockets have their own routing API. The scope check is the same
+  // exact host allowlist (subresourceHosts never grants a socket).
+  const socketRouteRegistered = context.routeWebSocket(/.*/, async (socket) => {
+    const url = socket.url();
+    if (hostAllowed(url.replace(/^ws/i, 'http'), config.scope.allowedHosts)) {
+      socket.connectToServer();
+      return;
+    }
+    reportViolation(url, `off-scope websocket: ${url}`);
+    await socket.close().catch(() => {});
+  });
+
   const routeRegistered = context.route('**/*', async (route, request) => {
     try {
       const requestUrl = isHttpUrl(request.url());
@@ -522,7 +547,7 @@ function installScopeGuard(
   });
 
   return {
-    ready: routeRegistered.then(() => {}),
+    ready: Promise.all([routeRegistered, socketRouteRegistered]).then(() => {}),
     violation,
     warnings,
     subresourceHits,
@@ -550,7 +575,17 @@ export interface ScopedSession {
 export async function openScopedSession(
   config: QaConfig,
 ): Promise<ScopedSession> {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch({
+    headless: true,
+    args: [
+      // A proxy would resolve names itself and skip the rules below.
+      '--no-proxy-server',
+      `--host-resolver-rules=${hostResolverRules([
+        ...config.scope.allowedHosts,
+        ...config.scope.subresourceHosts,
+      ])}`,
+    ],
+  });
   const context = await browser.newContext({ serviceWorkers: 'block' });
   const page = await context.newPage();
   const { ready, violation, warnings, subresourceHits } = installScopeGuard(

@@ -59,6 +59,7 @@ const harness = vi.hoisted(() => {
   const context = {
     newPage: async () => page,
     pages: () => [page],
+    routeWebSocket: async () => {},
     route: async (
       pattern: string,
       handler: (route: FakeRoute, request: FakeRequest) => Promise<void>,

@@ -55,8 +55,13 @@ const TEXT_VISIBLE_VERB_PATTERN =
 // this can ever land on the positive check instead: "no longer shows"
 // contains "shows", and would otherwise match TEXT_VISIBLE_VERB_PATTERN
 // with the opposite of the intended meaning.
-const NEGATION_CUE_PATTERN =
-  /\b(?:is not|isn't|are not|aren't|no longer (?:shows?|displays?|contains?)|should(?:n't| not) contain|does(?:n't| not) contain|hidden|absent)\b/i;
+const NEGATED_PHRASE_PATTERN =
+  /\b(?:is not|isn't|are not|aren't|(?:no longer|never) (?:shows?|displays?|contains?)|should(?:n't| not) (?:show|display|contain)|does(?:n't| not) (?:show|display|contain)|hidden|absent)\b/gi;
+
+// Any word that can flip a sentence's meaning. One that isn't part of a
+// single NEGATED_PHRASE_PATTERN match makes the line UNVERIFIED.
+const NEGATION_WORD_PATTERN =
+  /\b(?:not|never|no|none|nothing|neither|nor|without|cannot|hidden|absent|missing|gone|disappears?|disappeared)\b|n't\b/gi;
 
 // Ordered most-specific first — each returns as soon as it matches, so
 // e.g. a title/url/count/equals line never also falls through to the
@@ -85,8 +90,14 @@ export function mapExpectToCheck(text: string): DeterministicCheck | undefined {
     };
   }
 
+  // Negation is judged on the sentence around the quoted literals, so a
+  // literal such as "Not found" doesn't count as one.
+  const literals = [...trimmed.matchAll(/"([^"]+)"/g)].map((m) => m[1]!);
+  const prose = trimmed.replace(/"[^"]*"/g, '""').replace(/\u2019/g, "'");
+  const negations = prose.match(NEGATION_WORD_PATTERN)?.length ?? 0;
+
   const equalsMatch = /^(.+?) equals "([^"]+)"$/i.exec(trimmed);
-  if (equalsMatch) {
+  if (equalsMatch && negations === 0) {
     return {
       kind: 'value-equals',
       variable: equalsMatch[1]!.trim(),
@@ -94,23 +105,44 @@ export function mapExpectToCheck(text: string): DeterministicCheck | undefined {
     };
   }
 
-  const quoted = /"([^"]+)"/.exec(trimmed);
+  // No literal to anchor the check, or several of which only one would be
+  // checked: UNVERIFIED rather than a guess.
+  const [literal, ...others] = literals;
+  if (literal === undefined || others.length > 0) return undefined;
 
-  if (NEGATION_CUE_PATTERN.test(trimmed)) {
-    // A negation cue with no quoted literal to anchor it ("the error
-    // banner is hidden") can't be checked deterministically — what's
-    // "the error banner" in DOM terms? — so it stays UNVERIFIED rather
-    // than guessing. It never falls through to the code below, which
-    // is what would otherwise risk the positive check.
-    return quoted ? { kind: 'text-hidden', text: quoted[1]! } : undefined;
+  if (negations > 0) {
+    const phrases = prose.match(NEGATED_PHRASE_PATTERN)?.length ?? 0;
+    return negations === 1 && phrases === 1
+      ? { kind: 'text-hidden', text: literal }
+      : undefined;
   }
 
-  if (quoted && TEXT_VISIBLE_VERB_PATTERN.test(trimmed)) {
-    return { kind: 'text-visible', text: quoted[1]! };
-  }
-
-  return undefined;
+  return TEXT_VISIBLE_VERB_PATTERN.test(prose)
+    ? { kind: 'text-visible', text: literal }
+    : undefined;
 }
+
+// Counts every visible match, not just the first: a hidden copy ahead of a
+// visible one must not decide the result either way. A lookup that throws
+// is reported as such, never read as "not visible".
+async function countVisible(
+  page: Page,
+  text: string,
+): Promise<number | undefined> {
+  try {
+    return await page
+      .getByText(text, { exact: false })
+      .filter({ visible: true })
+      .count();
+  } catch {
+    return undefined;
+  }
+}
+
+const LOOKUP_FAILED = {
+  status: 'UNVERIFIED',
+  reason: 'the page could not be queried',
+} as const;
 
 export interface CheckContext {
   page: Page;
@@ -133,12 +165,9 @@ export async function executeDeterministicCheck(
       };
     }
     case 'text-visible': {
-      const visible = await ctx.page
-        .getByText(check.text, { exact: false })
-        .first()
-        .isVisible()
-        .catch(() => false);
-      if (visible) return { status: 'PASS' };
+      const visible = await countVisible(ctx.page, check.text);
+      if (visible === undefined) return LOOKUP_FAILED;
+      if (visible > 0) return { status: 'PASS' };
       return {
         status: 'FAIL',
         expected: redactKnownSecrets(
@@ -149,12 +178,9 @@ export async function executeDeterministicCheck(
       };
     }
     case 'text-hidden': {
-      const visible = await ctx.page
-        .getByText(check.text, { exact: false })
-        .first()
-        .isVisible()
-        .catch(() => false);
-      if (!visible) return { status: 'PASS' };
+      const visible = await countVisible(ctx.page, check.text);
+      if (visible === undefined) return LOOKUP_FAILED;
+      if (visible === 0) return { status: 'PASS' };
       return {
         status: 'FAIL',
         expected: redactKnownSecrets(
