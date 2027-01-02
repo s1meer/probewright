@@ -1,5 +1,4 @@
 import * as readline from 'node:readline';
-import { Writable } from 'node:stream';
 
 export interface Prompter {
   ask(question: string): Promise<string>;
@@ -8,59 +7,30 @@ export interface Prompter {
   close(): void;
 }
 
-// readline.createInterface wants a real Writable for its `output` —
-// wrapping the CliIO-style `stdout` callback in one keeps every prompt
-// and info line flowing through the same sink callers already use,
-// rather than writing straight to process.stdout (which a test can't
-// observe without mocking the global).
-function toWritable(write: (chunk: string) => void): Writable {
-  return new Writable({
-    write(chunk: Buffer | string, _encoding, callback) {
-      write(chunk.toString());
-      callback();
-    },
-  });
-}
-
-// Built-in node:readline only — no prompt library dependency. `input`
-// closing (EOF on a piped/mocked stdin) resolves any still-pending
-// ask() with '' rather than hanging forever: a flow built on this
-// always terminates even if the input stream runs out mid-question.
+// Built on readline's async-iterator protocol (node:readline only — no
+// prompt library dependency), not rl.question(): question() registers
+// its listener only once awaited, so if several answers arrive in one
+// chunk (the common case for piped/scripted stdin, not just a test
+// mock) every line past the first one being actively waited for at
+// that exact synchronous instant is silently dropped — confirmed by
+// hand, not a hypothetical. The async iterator's `next()` buffers
+// correctly regardless of when each call happens, which is the whole
+// reason it's used here instead.
 export function createPrompter(
   input: NodeJS.ReadableStream,
   stdout: (line: string) => void,
 ): Prompter {
-  const rl = readline.createInterface({
-    input,
-    output: toWritable(stdout),
-    terminal: false,
-  });
-
-  // Tracked ourselves rather than read off rl.closed: that property
-  // exists at runtime (Node 15+) but isn't in this repo's installed
-  // @types/node, and the 'close' event we already need a listener for
-  // tells us the same thing.
-  let closed = false;
-  let resolvePending: (() => void) | undefined;
-  rl.on('close', () => {
-    closed = true;
-    resolvePending?.();
-  });
+  const rl = readline.createInterface({ input, terminal: false });
+  const lines = rl[Symbol.asyncIterator]();
 
   const prompter: Prompter = {
-    ask(question) {
-      // Once the underlying input has ended, readline fires 'close' and
-      // rl.question() throws synchronously if called again — checked
-      // up front so a second ask() after EOF resolves with '', the same
-      // outcome as the still-pending case the 'close' listener covers.
-      if (closed) return Promise.resolve('');
-      return new Promise((resolve) => {
-        resolvePending = () => resolve('');
-        rl.question(question, (answer) => {
-          resolvePending = undefined;
-          resolve(answer.trim());
-        });
-      });
+    async ask(question) {
+      stdout(question);
+      const { value, done } = await lines.next();
+      // EOF (stream ended, no more lines) resolves '' rather than
+      // hanging — a flow built on this always terminates even if the
+      // input runs out mid-question.
+      return done ? '' : value.trim();
     },
     async askYesNo(question, defaultYes) {
       const suffix = defaultYes ? '[Y/n]' : '[y/N]';

@@ -62,26 +62,14 @@ function collectingIO(): InteractiveIO & {
   };
 }
 
-// Feeds one queued answer per setImmediate tick rather than writing
-// them all up front: readline drops every buffered line past the
-// first if several arrive before anything is listening for them (it
-// processes a whole available chunk synchronously the instant data
-// arrives, but runInteractive only calls the *next* ask() — which is
-// what starts listening for the next line — after the previous one's
-// promise microtask resolves, one tick sooner than setImmediate). One
-// line per macrotask tick reliably lines each answer up with the
-// question it's meant to answer, matching how a real human types one
-// line at a time anyway.
+// All answers pre-loaded in one write, matching a real
+// `echo -e "a\nb\nc" | probewright` — prompt.ts's async-iterator-based
+// createPrompter buffers correctly regardless of when each ask() call
+// happens, unlike a naive rl.question()-per-call approach (see
+// prompt.test.ts's own regression test for that).
 function scriptedStdin(answers: string[]): PassThrough {
   const stream = new PassThrough();
-  const queue = [...answers];
-  function feedNext(): void {
-    const next = queue.shift();
-    if (next === undefined) return;
-    stream.write(`${next}\n`);
-    setImmediate(feedNext);
-  }
-  setImmediate(feedNext);
+  stream.end(answers.map((line) => `${line}\n`).join(''));
   return stream;
 }
 

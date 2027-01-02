@@ -47,6 +47,25 @@ describe('createPrompter', () => {
     prompter.close();
   });
 
+  it('delivers every answer even when all of them arrive in one chunk before the first ask() — the piped-CLI case', async () => {
+    // This is the scenario a real `echo -e "a\\nb\\nc" | probewright`
+    // hits: every line is already sitting in the stream before any
+    // ask() call exists to consume it. rl.question() drops everything
+    // but the first line here (confirmed by hand against bare
+    // node:readline) — the async-iterator protocol this is built on
+    // is what actually survives it.
+    const stdout = collectingStdout();
+    const input = new PassThrough();
+    input.write('first\nsecond\nthird\n');
+    const prompter = createPrompter(input, stdout.write);
+
+    expect(await prompter.ask('Q1: ')).toBe('first');
+    expect(await prompter.ask('Q2: ')).toBe('second');
+    expect(await prompter.ask('Q3: ')).toBe('third');
+
+    prompter.close();
+  });
+
   it('writes the question text to the provided stdout sink', async () => {
     const stdout = collectingStdout();
     const input = new PassThrough();
