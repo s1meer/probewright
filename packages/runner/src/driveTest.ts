@@ -13,8 +13,9 @@ import type {
   ModelElement,
   ModelRequest,
 } from './model/types.js';
+import { redactKnownSecrets, resolveVars } from './textHelpers.js';
+import { runExpect, runRule, type CheckRecord } from './assertions.js';
 
-const VAR_TOKEN_PATTERN = /\{\{([A-Za-z_][A-Za-z0-9_-]*)\}\}/g;
 const SECRET_PLACEHOLDER_PATTERN = /^\{\{([A-Za-z_][A-Za-z0-9_-]*)\}\}$/;
 
 export interface DriveTestOptions {
@@ -25,16 +26,18 @@ export interface DriveTestOptions {
   model: ModelAdapter;
 }
 
-// 'PASS' is reserved for once Expect:/rule: lines are actually executed
-// and every one of them held — not yet this round (Week 5 Round 3c),
-// so driveQaTest never produces it today. A run that completes every
-// step without throwing is 'UNVERIFIED': the steps ran, but nothing
-// was checked. 'FAIL' names a step that threw; driveQaTest itself still
-// throws rather than returning a FAIL result (unchanged, to keep every
-// existing budget/policy/parse-error test's `.rejects.toThrow(...)`
-// working) — a caller that wants a FAIL value in its own trace/summary
-// catches that throw and records it there, same as this round's own
-// live-run report does.
+// Computed from state.checks once every step has run (Week 5 Round 5a):
+// - any check FAILED                      -> 'FAIL'
+// - else any check is UNVERIFIED          -> 'UNVERIFIED'
+// - else at least one check, all PASS     -> 'PASS'
+// - else (no Expect:/rule: lines at all)  -> 'UNVERIFIED'
+// A thrown step (budget/policy/parse-error/an action itself failing) is
+// unchanged: driveQaTest still throws rather than returning a 'FAIL'
+// result for THAT — a caller that wants a value for its own trace/
+// summary catches the throw and records it there (getPartialUsage
+// above covers the token/cost side of the same thing). This status
+// field is specifically about Expect:/rule: outcomes on steps that did
+// complete.
 export type DriveTestStatus = 'PASS' | 'UNVERIFIED' | 'FAIL';
 
 export interface DriveTestResult {
@@ -45,6 +48,14 @@ export interface DriveTestResult {
   outputTokens: number;
   costUsd: number;
   warnings: string[];
+  checks: CheckRecord[];
+}
+
+function computeStatus(checks: CheckRecord[]): DriveTestStatus {
+  if (checks.some((c) => c.status === 'FAIL')) return 'FAIL';
+  if (checks.some((c) => c.status === 'UNVERIFIED')) return 'UNVERIFIED';
+  if (checks.length > 0) return 'PASS';
+  return 'UNVERIFIED';
 }
 
 export interface DriveTestUsage {
@@ -81,10 +92,10 @@ export function getPartialUsage(error: unknown): DriveTestUsage | undefined {
 // action, parse it through the existing strict parser (one retry with the
 // parse error on failure), gate it, resolve any {{NAME}} secret
 // placeholder to the real env value only now — after parsing, right
-// before execution — and run it on the persistent session. Only
-// test.steps[].text is driven this round; Expects and rule: lines are not
-// yet converted into model-driven actions (future work, not this week's
-// scope).
+// before execution — and run it on the persistent session. Once a step's
+// action has run, its Expect:/rule: lines are checked too (assertions.ts)
+// — deterministic code against the DOM, never a model judgment call; see
+// DriveTestStatus above for how those roll up into one result.
 export async function driveQaTest(
   options: DriveTestOptions,
 ): Promise<DriveTestResult> {
@@ -100,6 +111,7 @@ export async function driveQaTest(
     outputTokens: 0,
     costUsd: 0,
     warnings: [],
+    checks: [],
   };
   // Persists across steps (unlike the per-step StepContext) so the next
   // step's first call can still be projected from the last step's last
@@ -138,6 +150,7 @@ export async function driveQaTest(
   }
 
   state.warnings = [...session.warnings];
+  state.status = computeStatus(state.checks);
   return state;
 }
 
@@ -221,6 +234,20 @@ async function driveOneStep(step: QaStep, ctx: StepContext): Promise<void> {
   const resolvedAction = resolveSecretPlaceholder(rawAction, ctx.secretNames);
 
   await ctx.session.runAction(resolvedAction);
+
+  // Only for a step that actually completed — a thrown action above
+  // already aborts the whole run before any of this runs.
+  const checkCtx = {
+    page: ctx.session.page,
+    extracted: ctx.session.extracted,
+    secretNames: ctx.secretNames,
+  };
+  for (const expect of step.expects) {
+    ctx.state.checks.push(await runExpect(expect, ctx.vars, checkCtx));
+  }
+  for (const rule of step.rules) {
+    ctx.state.checks.push(await runRule(rule, checkCtx));
+  }
 }
 
 async function callModel(
@@ -356,17 +383,6 @@ export function checkTokenAndCostBudget(ctx: TokenAndCostBudgetContext): void {
       );
     }
   }
-}
-
-function resolveVars(text: string, vars: Record<string, string>): string {
-  return text.replace(VAR_TOKEN_PATTERN, (match, name: string) => {
-    const value = vars[name];
-    // A token that isn't a declared var must be a declared secret (the
-    // parser already validated this at parse time) — leave it as the
-    // literal {{NAME}} string; that's a name reference, never a value,
-    // and telling the model which secret a step needs is the point.
-    return value !== undefined ? value : match;
-  });
 }
 
 // Catches an authoring mistake the parser can't: a .qa.md step typed with
@@ -565,24 +581,6 @@ export function accessibleName(info: RawElementInfo): string {
     return info.placeholder;
   }
   return (info.textContent ?? '').trim();
-}
-
-// The textContent fallback in accessibleName has no idea what a secret
-// looks like — if a page ever displays one as visible text (an echoed
-// error, for instance), it would otherwise flow straight into the model
-// request unredacted (review/2027-01-01-week4-review.md, finding M3).
-// Scrub every declared secret's current value out of every collected
-// element's text, not just ones that happened to use the textContent
-// fallback — simpler and strictly broader protection.
-function redactKnownSecrets(text: string, secretNames: string[]): string {
-  let redacted = text;
-  for (const name of secretNames) {
-    const value = process.env[name];
-    if (value) {
-      redacted = redacted.split(value).join('<redacted>');
-    }
-  }
-  return redacted;
 }
 
 async function collectElements(

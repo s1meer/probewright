@@ -533,6 +533,11 @@ export interface ScopedSession {
   readonly page: Page;
   readonly warnings: readonly string[];
   readonly subresourceHits: ReadonlyMap<string, number>;
+  // Populated by 'extract' actions, read by a later 'assert' action's
+  // value-equals check and — since Week 5 Round 5a — by a QaExpect's
+  // own value-equals check too. Same Map reference for the session's
+  // whole life, like warnings/subresourceHits above.
+  readonly extracted: ReadonlyMap<string, string>;
   runAction(action: Action): Promise<void>;
   close(): Promise<void>;
 }
@@ -571,6 +576,7 @@ export async function openScopedSession(
     page,
     warnings,
     subresourceHits,
+    extracted,
     async runAction(action) {
       const actionPromise = runOneAction(page, action, config, extracted);
       actionPromise.catch(() => {
