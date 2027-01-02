@@ -4,6 +4,7 @@ import { createFakeAdapter } from '../model/fakeAdapter.js';
 import type { ModelAdapter, ModelRequest } from '../model/types.js';
 import { createRunBoard } from './board.js';
 import {
+  autonomousRunRefusalReason,
   describeError,
   resolveMaxConcurrency,
   runWorkerPool,
@@ -358,5 +359,68 @@ describe('runWorkerPool readOnly default', () => {
     );
 
     expect(result).toEqual({ ok: true, value: false });
+  });
+});
+
+describe('autonomousRunRefusalReason', () => {
+  it('allows localhost with neither flag set', () => {
+    expect(
+      autonomousRunRefusalReason('http://localhost:3000', {
+        live: false,
+        iAmAuthorized: false,
+      }),
+    ).toBeUndefined();
+  });
+
+  it('allows 127.0.0.1 and bracketed ::1 with neither flag set', () => {
+    expect(
+      autonomousRunRefusalReason('http://127.0.0.1:3000', {
+        live: false,
+        iAmAuthorized: false,
+      }),
+    ).toBeUndefined();
+    expect(
+      autonomousRunRefusalReason('http://[::1]:3000', {
+        live: false,
+        iAmAuthorized: false,
+      }),
+    ).toBeUndefined();
+  });
+
+  it('refuses a non-localhost target with neither flag set', () => {
+    const reason = autonomousRunRefusalReason('https://example.com', {
+      live: false,
+      iAmAuthorized: false,
+    });
+    expect(reason).toContain('example.com');
+    expect(reason).toContain('--live');
+    expect(reason).toContain('--i-am-authorized');
+  });
+
+  it('refuses a non-localhost target with only --live set', () => {
+    expect(
+      autonomousRunRefusalReason('https://example.com', {
+        live: true,
+        iAmAuthorized: false,
+      }),
+    ).toBeDefined();
+  });
+
+  it('refuses a non-localhost target with only --i-am-authorized set', () => {
+    expect(
+      autonomousRunRefusalReason('https://example.com', {
+        live: false,
+        iAmAuthorized: true,
+      }),
+    ).toBeDefined();
+  });
+
+  it('allows a non-localhost target with both flags set', () => {
+    expect(
+      autonomousRunRefusalReason('https://example.com', {
+        live: true,
+        iAmAuthorized: true,
+      }),
+    ).toBeUndefined();
   });
 });

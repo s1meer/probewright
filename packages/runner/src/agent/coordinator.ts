@@ -168,3 +168,46 @@ export async function runWorkerPool<T>(
   await Promise.all(Array.from({ length: workerCount }, () => runOne()));
   return results;
 }
+
+function isLocalHost(hostname: string): boolean {
+  // URL#hostname renders a literal IPv6 address with its brackets kept
+  // (e.g. "[::1]"), unlike the bare form most people type — same as
+  // cli/commands/run.ts's liveRunRefusalReason.
+  return (
+    hostname === 'localhost' ||
+    hostname === '127.0.0.1' ||
+    hostname === '::1' ||
+    hostname === '[::1]'
+  );
+}
+
+export interface AutonomousRunFlags {
+  live: boolean;
+  iAmAuthorized: boolean;
+}
+
+// An unsupervised, bounded pool of agents against a real, non-localhost
+// target is a strictly bigger blast radius than one scripted/model-
+// driven test (cli/commands/run.ts's liveRunRefusalReason, which only
+// ever requires --live): every worker it runs can navigate and submit
+// forms on its own, with no human reading each action before it
+// happens. This requires both flags, explicit and on the record, the
+// same way an active scan requires --i-am-authorized
+// (packages/core/src/policy/checkScan.ts) — and unlike
+// liveRunRefusalReason, there's no "unless the model is fake" escape
+// hatch: a fake-model explorer still drives a real browser against the
+// real host.
+export function autonomousRunRefusalReason(
+  baseUrl: string,
+  flags: AutonomousRunFlags,
+): string | undefined {
+  // qaConfig.baseUrl is already schema-validated as a URL by the time
+  // any caller reaches this point (parseQaConfig) — never invalid here.
+  const hostname = new URL(baseUrl).hostname;
+  if (isLocalHost(hostname)) return undefined;
+  if (flags.live && flags.iAmAuthorized) return undefined;
+  return (
+    `Refusing an autonomous run: "${hostname}" is not localhost — a ` +
+    'non-localhost target requires both --live and --i-am-authorized.'
+  );
+}
