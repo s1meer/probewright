@@ -1,5 +1,6 @@
 import { loadEnvLocal } from './loadEnv.js';
 import { runCommand } from './commands/run.js';
+import { CLI_VERSION, USAGE } from './help.js';
 
 export interface CliIO {
   stdout: (line: string) => void;
@@ -46,6 +47,16 @@ export async function main(
   cwd: string,
 ): Promise<number> {
   const [command, ...rest] = argv;
+
+  if (command === '--help' || command === '-h') {
+    io.stdout(USAGE);
+    return 0;
+  }
+
+  if (command === '--version' || command === '-v') {
+    io.stdout(`${CLI_VERSION}\n`);
+    return 0;
+  }
 
   if (command === 'run') {
     const parsed = parseRunArgs(rest);

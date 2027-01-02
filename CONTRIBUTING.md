@@ -25,6 +25,28 @@ and passes after it. Coverage thresholds are enforced per package in each
 cover it or leave a short comment explaining why it's an accepted, untested
 branch (see `packages/runner/src/browser.ts` for examples of both).
 
+## CLI
+
+Try the CLI locally without publishing anything:
+
+```sh
+pnpm install && pnpm build
+cd packages/cli && pnpm link --global && cd ../..
+probewright --help
+```
+
+`pnpm link --global` needs a global bin directory pnpm knows about; if it
+reports `ERR_PNPM_NO_GLOBAL_BIN_DIR`, run `pnpm setup` once first (follow
+its instructions to add the bin dir to your `PATH`), then retry the link.
+Without linking, run it straight from the build output instead:
+`node packages/cli/dist/bin/probewright.js run <dir>`.
+
+`probewright run <dir>` refuses by default against anything that isn't
+localhost/127.0.0.1 with a real (non-`fake`) model — pass `--live` only
+when you mean it. A `.env.local` with a real key present is not itself
+authorization; see `packages/cli/src/commands/run.ts`'s
+`liveRunRefusalReason`.
+
 ## Secrets
 
 Never commit a real credential, API key, or password — not even a test

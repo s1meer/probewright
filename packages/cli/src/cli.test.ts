@@ -26,6 +26,35 @@ describe('main', () => {
     rmSync(cwd, { recursive: true, force: true });
   });
 
+  it('--help prints usage and exits 0', async () => {
+    const io = collectingIO();
+    const code = await main(['--help'], io, cwd);
+    expect(code).toBe(0);
+    expect(io.lines.join('')).toContain('Usage:');
+    expect(io.lines.join('')).toContain('probewright run');
+  });
+
+  it('-h prints usage and exits 0', async () => {
+    const io = collectingIO();
+    const code = await main(['-h'], io, cwd);
+    expect(code).toBe(0);
+    expect(io.lines.join('')).toContain('Usage:');
+  });
+
+  it('--version prints the version and exits 0', async () => {
+    const io = collectingIO();
+    const code = await main(['--version'], io, cwd);
+    expect(code).toBe(0);
+    expect(io.lines.join('').trim()).toBe('0.1.0');
+  });
+
+  it('-v prints the version and exits 0', async () => {
+    const io = collectingIO();
+    const code = await main(['-v'], io, cwd);
+    expect(code).toBe(0);
+    expect(io.lines.join('').trim()).toBe('0.1.0');
+  });
+
   it('rejects an unknown command', async () => {
     const io = collectingIO();
     const code = await main(['bogus'], io, cwd);
