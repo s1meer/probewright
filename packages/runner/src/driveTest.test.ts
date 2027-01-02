@@ -15,7 +15,7 @@ import {
 import { parseQaConfig, parseQaFile, type QaConfig } from '@probewright/core';
 import { createServer } from '@probewright/demo-app';
 import { openScopedSession, type ScopedSession } from './browser.js';
-import { accessibleName, driveQaTest } from './driveTest.js';
+import { accessibleName, driveQaTest, getPartialUsage } from './driveTest.js';
 import { createModelAdapter } from './model/createModelAdapter.js';
 import type { ModelAdapter, ModelRequest } from './model/types.js';
 
@@ -266,6 +266,59 @@ describe('driveQaTest', () => {
           model: fakeModel,
         }),
       ).rejects.toThrow(/maxModelCallsPerRun/);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    "reports both calls' tokens and cost when the run fails after 2 fake-adapter calls (Week 5 Round 3d)",
+    async () => {
+      const tightConfig = parseQaConfig({
+        ...config,
+        budgets: {
+          maxStepsPerRun: 40,
+          maxActionsPerBatch: 8,
+          maxModelCallsPerRun: 2,
+          maxCostUsd: 1,
+        },
+        models: {
+          ...config.models,
+          planner: {
+            ...config.models.planner,
+            costPerInputTokenUsd: 0.001,
+            costPerOutputTokenUsd: 0.002,
+          },
+        },
+      });
+      const qaFile = parseQaFile(readLoginQaFile(), {
+        knownRuleNames: new Set(['credentials-not-logged']),
+      });
+      const test = qaFile.tests[0]!;
+
+      let caught: unknown;
+      try {
+        await driveQaTest({
+          test,
+          frontMatter: qaFile.frontMatter,
+          config: tightConfig,
+          session,
+          model: fakeModel,
+        });
+      } catch (error) {
+        caught = error;
+      }
+
+      expect(caught).toBeInstanceOf(Error);
+      expect((caught as Error).message).toMatch(/maxModelCallsPerRun/);
+
+      // FAKE_INPUT_TOKENS=10, FAKE_OUTPUT_TOKENS=5 per call (fakeAdapter.ts).
+      expect(getPartialUsage(caught)).toEqual({
+        stepsRun: 2,
+        modelCalls: 2,
+        inputTokens: 20,
+        outputTokens: 10,
+        costUsd: 0.04,
+      });
     },
     TIMEOUT_MS,
   );

@@ -47,6 +47,34 @@ export interface DriveTestResult {
   warnings: string[];
 }
 
+export interface DriveTestUsage {
+  stepsRun: number;
+  modelCalls: number;
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: number;
+}
+
+// Every model call's usage is added to `state` as it happens (in
+// callModel below) and checked against budgets immediately — that part
+// already counted a failing run's calls toward maxCostUsd. What a throw
+// used to lose is the *report*: driveQaTest never returns state on that
+// path, so a caller had no way to see what the calls that DID happen
+// cost. Attached via a Symbol (never enumerable, never serialized by
+// JSON.stringify(error) or a naive {...error} spread) so it can't leak
+// into a trace.json some other way — getPartialUsage below is the only
+// sanctioned way to read it (Week 5 Round 3d).
+const PARTIAL_USAGE = Symbol('driveTestPartialUsage');
+
+interface ErrorWithPartialUsage extends Error {
+  [PARTIAL_USAGE]?: DriveTestUsage;
+}
+
+export function getPartialUsage(error: unknown): DriveTestUsage | undefined {
+  if (!(error instanceof Error)) return undefined;
+  return (error as ErrorWithPartialUsage)[PARTIAL_USAGE];
+}
+
 // Drives a QaTest's steps through the model, one at a time: resolve
 // non-secret {{vars}} in the instruction text (never secrets — those stay
 // as {{NAME}} tokens the model sees only by name), ask the model for one
@@ -78,22 +106,35 @@ export async function driveQaTest(
   // call, not just within a single step's retry.
   const lastCallUsage: LastCallUsage = {};
 
-  for (const step of test.steps) {
-    if (state.stepsRun >= config.budgets.maxStepsPerRun) {
-      throw new Error(
-        `exceeded maxStepsPerRun (${config.budgets.maxStepsPerRun})`,
-      );
+  try {
+    for (const step of test.steps) {
+      if (state.stepsRun >= config.budgets.maxStepsPerRun) {
+        throw new Error(
+          `exceeded maxStepsPerRun (${config.budgets.maxStepsPerRun})`,
+        );
+      }
+      await driveOneStep(step, {
+        vars,
+        secretNames,
+        config,
+        session,
+        model,
+        state,
+        lastCallUsage,
+      });
+      state.stepsRun += 1;
     }
-    await driveOneStep(step, {
-      vars,
-      secretNames,
-      config,
-      session,
-      model,
-      state,
-      lastCallUsage,
-    });
-    state.stepsRun += 1;
+  } catch (error) {
+    if (error instanceof Error) {
+      (error as ErrorWithPartialUsage)[PARTIAL_USAGE] = {
+        stepsRun: state.stepsRun,
+        modelCalls: state.modelCalls,
+        inputTokens: state.inputTokens,
+        outputTokens: state.outputTokens,
+        costUsd: state.costUsd,
+      };
+    }
+    throw error;
   }
 
   state.warnings = [...session.warnings];
