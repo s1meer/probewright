@@ -17,13 +17,16 @@ import { createServer } from '@probewright/demo-app';
 import {
   applyNewTargetAnswers,
   buildAuthorizedBy,
+  enterTarget,
   formatTargetSummary,
   listExampleFolders,
   matchExampleFolder,
   runInteractive,
   slugifyHost,
   type InteractiveIO,
+  type LiveDecisions,
 } from './interactive.js';
+import { createPrompter } from './prompt.js';
 import { initCommand } from './init.js';
 
 const TIMEOUT_MS = 30_000;
@@ -155,6 +158,7 @@ describe('pure helpers', () => {
       expect(summary).toContain('Model: gemini/gemini-3.5-flash-lite');
       expect(summary).toContain('maxStepsPerRun=40');
       expect(summary).toContain('maxActionsPerBatch=8');
+      expect(summary).toContain('Mode: off');
       expect(summary).not.toContain('subresourceHosts');
       expect(summary).not.toContain('maxTokensPerRun');
       expect(summary).not.toContain('maxCostUsd');
@@ -191,6 +195,73 @@ describe('pure helpers', () => {
       expect(summary).toContain('subresourceHosts: fonts.example.com');
       expect(summary).toContain('maxTokensPerRun=20000');
       expect(summary).toContain('maxCostUsd=0.5');
+    });
+  });
+
+  describe('enterTarget', () => {
+    let parent: string;
+
+    beforeEach(() => {
+      parent = mkdtempSync(join(tmpdir(), 'probewright-interactive-'));
+    });
+
+    afterEach(() => {
+      rmSync(parent, { recursive: true, force: true });
+    });
+
+    it('reports cleanly when the target has no loadable config', async () => {
+      const dir = join(parent, 'no-config');
+      mkdirSync(dir, { recursive: true });
+      const io = collectingIO();
+      const prompter = createPrompter(new PassThrough(), io.stdout);
+      const liveDecisions: LiveDecisions = new Map();
+
+      const result = await enterTarget(prompter, io, dir, liveDecisions);
+
+      expect(result).toBeUndefined();
+      expect(io.errLines.join('')).toContain('probewright.config');
+      prompter.close();
+    });
+
+    it('asks once per dir, then reuses the cached decision — including a cached decline — on re-entry', async () => {
+      const dir = join(parent, 'examples', 'demo');
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(dir, 'probewright.config'),
+        [
+          'baseUrl: http://localhost.:1',
+          'scope:',
+          '  allowedHosts: ["localhost."]',
+          '  authorizedBy: tester',
+          'models:',
+          '  planner: { provider: fake, model: fake }',
+          '  writer: { provider: fake, model: fake }',
+          '  judge: { provider: fake, model: fake }',
+        ].join('\n'),
+      );
+
+      const io = collectingIO();
+      const stdin = new PassThrough();
+      stdin.end('n\n'); // only one answer queued — a 2nd ask would hang/EOF
+      const prompter = createPrompter(stdin, io.stdout);
+      const liveDecisions: LiveDecisions = new Map();
+
+      const first = await enterTarget(prompter, io, dir, liveDecisions);
+      expect(first).toBeUndefined(); // declined
+      expect(io.lines.join('')).toContain(
+        'Run live against this non-localhost target?',
+      );
+
+      io.lines.length = 0;
+      io.errLines.length = 0;
+      const second = await enterTarget(prompter, io, dir, liveDecisions);
+
+      expect(second).toBeUndefined();
+      // No second question asked — the decline is cached, re-entry just
+      // reports it without touching the prompter again.
+      expect(io.lines.join('')).not.toContain('Run live against');
+      expect(io.errLines.join('')).toContain('already declined');
+      prompter.close();
     });
   });
 
@@ -246,7 +317,7 @@ describe('runInteractive', () => {
   });
 
   it(
-    'existing: lists, picks by number, and runs the chosen folder',
+    'existing: lists, picks by number, and enters the REPL session for it',
     async () => {
       const dir = join(cwd, 'examples', 'demo');
       mkdirSync(dir, { recursive: true });
@@ -277,16 +348,18 @@ describe('runInteractive', () => {
       );
 
       const io = collectingIO();
-      const stdin = scriptedStdin(['existing', '1']);
+      // No run happens from picking a target alone anymore — that's
+      // the REPL's own job (repl.test.ts) once a goal or a saved test
+      // is actually run inside the session. /exit here just proves
+      // the session was reached at all, with the right header.
+      const stdin = scriptedStdin(['existing', '1', '/exit']);
 
       const code = await runInteractive({ cwd, io, stdin });
 
-      // The run itself fails (127.0.0.1:1 refuses the connection), but
-      // that's the existing "run" pipeline's own outcome, not this
-      // flow's concern — the point here is that it actually dispatched
-      // to runCommand against the picked folder at all.
-      expect(code).toBe(1);
-      expect(io.lines.join('')).toContain('Using model: fake/fake');
+      expect(code).toBe(0);
+      expect(io.lines.join('')).toContain('Target: http://127.0.0.1:1');
+      expect(io.lines.join('')).toContain('Model: fake/fake');
+      expect(io.lines.join('')).toContain('probewright> ');
     },
     TIMEOUT_MS,
   );
@@ -353,7 +426,7 @@ describe('runInteractive', () => {
   });
 
   it(
-    'new: authorized flow scaffolds under examples/<slug> with the real answers, then runs it',
+    'new: authorized flow scaffolds under examples/<slug> with the real answers, then enters the REPL',
     async () => {
       const server = createServer();
       const port = await listen(server);
@@ -364,6 +437,7 @@ describe('runInteractive', () => {
           `http://127.0.0.1:${port}`,
           'y',
           'Jane Doe',
+          '/exit',
         ]);
 
         const code = await runInteractive({
@@ -382,10 +456,10 @@ describe('runInteractive', () => {
         expect(config.scope.authorizedBy).toBe(
           'Jane Doe, confirmed authorized via interactive prompt, 2027-01-02',
         );
-        // It actually ran against the real local server, not just
-        // scaffolded: a model line proves driveQaTest was reached.
-        expect(io.lines.join('')).toContain('Using model: fake/fake');
-        expect(typeof code).toBe('number');
+        // Reached the REPL session for the freshly-scaffolded target,
+        // not just the scaffold step — and cleanly exited via /exit.
+        expect(io.lines.join('')).toContain(`Target: http://127.0.0.1:${port}`);
+        expect(code).toBe(0);
       } finally {
         await close(server);
       }
@@ -470,33 +544,29 @@ describe('runInteractive', () => {
     });
 
     it(
-      'accepts: asks, says yes, and actually runs live against the real local target',
+      'accepts: asks, says yes, and enters the REPL session (live-threading into an actual run is repl.test.ts)',
       async () => {
-        const server = createServer();
-        const port = await listen(server);
-        try {
-          const dir = join(cwd, 'examples', 'demo');
-          mkdirSync(dir, { recursive: true });
-          writeFileSync(
-            join(dir, 'probewright.config'),
-            nonLocalConfig(`http://localhost.:${port}`),
-          );
-          writeFileSync(
-            join(dir, 'home.qa.md'),
-            '---\nauthorizedBy: tester\n---\n## Login page loads\n\n1. Navigate to /login\n',
-          );
+        const dir = join(cwd, 'examples', 'demo');
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(
+          join(dir, 'probewright.config'),
+          nonLocalConfig('http://localhost.:1'),
+        );
+        writeFileSync(
+          join(dir, 'home.qa.md'),
+          '---\nauthorizedBy: tester\n---\n## Login page loads\n\n1. Navigate to /login\n',
+        );
 
-          const io = collectingIO();
-          const stdin = scriptedStdin(['existing', '1', 'y']);
+        const io = collectingIO();
+        const stdin = scriptedStdin(['existing', '1', 'y', '/exit']);
 
-          const code = await runInteractive({ cwd, io, stdin });
+        const code = await runInteractive({ cwd, io, stdin });
 
-          expect(io.lines.join('')).toContain('Using model: fake/fake');
-          expect(io.lines.join('')).toContain('Login page loads');
-          expect(typeof code).toBe('number');
-        } finally {
-          await close(server);
-        }
+        expect(io.lines.join('')).toContain(
+          'Run live against this non-localhost target?',
+        );
+        expect(io.lines.join('')).toContain('probewright> ');
+        expect(code).toBe(0);
       },
       TIMEOUT_MS,
     );
@@ -523,14 +593,17 @@ describe('runInteractive', () => {
       );
 
       const io = collectingIO();
-      // Only 2 answers queued — a 3rd "live?" question would leave this
-      // flow hanging on a never-delivered answer and fail the test by
-      // timeout, proving no such question was asked.
+      // Only 2 answers queued: picking the target enters the REPL
+      // session directly (no live-gate question in between for a
+      // localhost target), and the session's first probewright> ask()
+      // then hits EOF immediately and ends cleanly — never hangs.
       const stdin = scriptedStdin(['existing', '1']);
 
-      await runInteractive({ cwd, io, stdin });
+      const code = await runInteractive({ cwd, io, stdin });
 
+      expect(code).toBe(0);
       expect(io.lines.join('')).not.toContain('Run live against');
+      expect(io.lines.join('')).toContain('probewright> ');
     });
   });
 });

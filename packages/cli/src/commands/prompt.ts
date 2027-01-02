@@ -1,7 +1,10 @@
 import * as readline from 'node:readline';
 
 export interface Prompter {
-  ask(question: string): Promise<string>;
+  /** null means the input stream itself ended (Ctrl+D/EOF) — distinct
+   * from '' (the user pressed enter on a blank line), which a caller
+   * that needs to tell the two apart (the REPL loop) can check for. */
+  ask(question: string): Promise<string | null>;
   /** Appends "[Y/n] " or "[y/N] " (per defaultYes) to the question itself. */
   askYesNo(question: string, defaultYes: boolean): Promise<boolean>;
   close(): void;
@@ -27,14 +30,13 @@ export function createPrompter(
     async ask(question) {
       stdout(question);
       const { value, done } = await lines.next();
-      // EOF (stream ended, no more lines) resolves '' rather than
-      // hanging — a flow built on this always terminates even if the
-      // input runs out mid-question.
-      return done ? '' : value.trim();
+      return done ? null : value.trim();
     },
     async askYesNo(question, defaultYes) {
       const suffix = defaultYes ? '[Y/n]' : '[y/N]';
-      const raw = (await prompter.ask(`${question} ${suffix} `)).toLowerCase();
+      const raw = (
+        (await prompter.ask(`${question} ${suffix} `)) ?? ''
+      ).toLowerCase();
       if (raw === '') return defaultYes;
       return raw === 'y' || raw === 'yes';
     },

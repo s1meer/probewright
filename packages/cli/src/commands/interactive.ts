@@ -4,8 +4,9 @@ import { load } from 'js-yaml';
 import { parseQaConfig, type QaConfig } from '@probewright/core';
 import { createPrompter, type Prompter } from './prompt.js';
 import { initCommand } from './init.js';
-import { isLocalHost, runCommand } from './run.js';
+import { isLocalHost } from './run.js';
 import { SCAFFOLD_FILES } from './initTemplates.js';
+import { runReplSession } from './repl.js';
 
 export interface InteractiveIO {
   stdout: (line: string) => void;
@@ -56,7 +57,7 @@ async function pickExistingFolder(
   folders.forEach((name, index) => {
     io.stdout(`  ${index + 1}. ${name}\n`);
   });
-  const answer = await prompter.ask('Pick a number or type a name: ');
+  const answer = (await prompter.ask('Pick a number or type a name: ')) ?? '';
   const picked = matchExampleFolder(answer, folders);
   if (picked === undefined) {
     io.stderr(`"${answer}" does not match any folder listed above.\n`);
@@ -131,7 +132,7 @@ async function promptNewTarget(
   cwd: string,
   today: string,
 ): Promise<string | undefined> {
-  const rawUrl = await prompter.ask('Site URL: ');
+  const rawUrl = (await prompter.ask('Site URL: ')) ?? '';
   const url = parseUrlOrUndefined(rawUrl);
   if (url === undefined) {
     io.stderr(`"${rawUrl}" is not a valid URL.\n`);
@@ -149,7 +150,8 @@ async function promptNewTarget(
     return undefined;
   }
 
-  const name = await prompter.ask('Your name, for the authorizedBy record: ');
+  const name =
+    (await prompter.ask('Your name, for the authorizedBy record: ')) ?? '';
   const dir = join(cwd, 'examples', slugifyHost(url.hostname));
   const exitCode = initCommand(dir, { force: false }, io);
   if (exitCode !== 0) return undefined;
@@ -162,12 +164,36 @@ async function promptNewTarget(
   return dir;
 }
 
+// Reused by both the initial pick (runInteractive below) and /target
+// mid-session (repl.ts) — "reuse the existing interactive flow" rather
+// than a second copy of the new-vs-existing question.
+export async function pickOrCreateTarget(
+  prompter: Prompter,
+  io: InteractiveIO,
+  cwd: string,
+  today: string,
+): Promise<string | undefined> {
+  const mode = (
+    (await prompter.ask(
+      'New target, or an existing examples/ folder? [new/existing] ',
+    )) ?? ''
+  ).toLowerCase();
+
+  if (mode.startsWith('e')) {
+    return pickExistingFolder(prompter, io, cwd);
+  }
+  if (mode.startsWith('n')) {
+    return promptNewTarget(prompter, io, cwd, today);
+  }
+  io.stderr(`Unrecognized answer: "${mode}" (expected "new" or "existing").\n`);
+  return undefined;
+}
+
 // Best-effort: failing to load/parse the target's config here isn't
 // this function's problem to report — runCommand's own, already-
-// tested error handling does that properly. undefined just means
-// "skip the confirmation gate", falling through to runCommand exactly
-// as before, which then fails the same way it always did.
-function tryLoadConfig(dir: string): QaConfig | undefined {
+// tested error handling does that properly when a run is actually
+// attempted against it.
+export function tryLoadConfig(dir: string): QaConfig | undefined {
   try {
     const raw = load(readFileSync(join(dir, 'probewright.config'), 'utf8'));
     return parseQaConfig(raw);
@@ -177,7 +203,7 @@ function tryLoadConfig(dir: string): QaConfig | undefined {
 }
 
 export function formatTargetSummary(config: QaConfig): string {
-  const { budgets, models, scope } = config;
+  const { budgets, models, scope, scan } = config;
   const budgetParts = [
     `maxStepsPerRun=${budgets.maxStepsPerRun}`,
     `maxActionsPerBatch=${budgets.maxActionsPerBatch}`,
@@ -197,8 +223,14 @@ export function formatTargetSummary(config: QaConfig): string {
     `  allowedHosts: ${scope.allowedHosts.join(', ')}\n` +
     `  authorizedBy: ${scope.authorizedBy}${subresourceLine}\n` +
     `Model: ${models.planner.provider}/${models.planner.model}\n` +
-    `Budgets: ${budgetParts.join(', ')}\n`
+    `Budgets: ${budgetParts.join(', ')}\n` +
+    `Mode: ${scan.mode}\n`
   );
+}
+
+export interface LiveDecision {
+  live: boolean;
+  proceed: boolean;
 }
 
 // Reuses run.ts's own isLocalHost (the same notion of "local" its
@@ -209,13 +241,12 @@ export function formatTargetSummary(config: QaConfig): string {
 // would not be equivalent, since that guard has its own "unless the
 // model is fake" exception that a real browser session against a real
 // host shouldn't get to ride through on this flow's behalf.
-async function decideLiveFlag(
+export async function decideLiveFlag(
   prompter: Prompter,
   io: InteractiveIO,
-  dir: string,
-): Promise<{ live: boolean; proceed: boolean }> {
-  const config = tryLoadConfig(dir);
-  if (config === undefined || isLocalHost(new URL(config.baseUrl).hostname)) {
+  config: QaConfig,
+): Promise<LiveDecision> {
+  if (isLocalHost(new URL(config.baseUrl).hostname)) {
     return { live: false, proceed: true };
   }
 
@@ -230,6 +261,38 @@ async function decideLiveFlag(
     );
   }
   return { live: proceed, proceed };
+}
+
+export type LiveDecisions = Map<string, LiveDecision>;
+
+// The "once per target per session" gate (item 5): asks at most once
+// per dir for the session's whole lifetime — a decline is sticky too
+// (re-entering the same target later in the session, e.g. via
+// /target back and forth, never re-asks; starting a fresh REPL
+// session does).
+export async function enterTarget(
+  prompter: Prompter,
+  io: InteractiveIO,
+  dir: string,
+  liveDecisions: LiveDecisions,
+): Promise<{ config: QaConfig; live: boolean } | undefined> {
+  const config = tryLoadConfig(dir);
+  if (config === undefined) {
+    io.stderr(`Cannot read ${join(dir, 'probewright.config')}.\n`);
+    return undefined;
+  }
+
+  let decision = liveDecisions.get(dir);
+  if (decision === undefined) {
+    decision = await decideLiveFlag(prompter, io, config);
+    liveDecisions.set(dir, decision);
+  } else if (!decision.proceed) {
+    io.stderr(
+      'Not running live against this target this session (already declined).\n',
+    );
+  }
+
+  return decision.proceed ? { config, live: decision.live } : undefined;
 }
 
 export interface RunInteractiveOptions {
@@ -248,33 +311,23 @@ export async function runInteractive(
   const prompter = createPrompter(stdin, io.stdout);
 
   try {
-    const mode = (
-      await prompter.ask(
-        'New target, or an existing examples/ folder? [new/existing] ',
-      )
-    ).toLowerCase();
-
-    let dir: string | undefined;
-    if (mode.startsWith('e')) {
-      dir = await pickExistingFolder(prompter, io, cwd);
-    } else if (mode.startsWith('n')) {
-      dir = await promptNewTarget(prompter, io, cwd, today);
-    } else {
-      io.stderr(
-        `Unrecognized answer: "${mode}" (expected "new" or "existing").\n`,
-      );
-      return 1;
-    }
-
+    const dir = await pickOrCreateTarget(prompter, io, cwd, today);
     if (dir === undefined) return 1;
 
-    const { live, proceed } = await decideLiveFlag(prompter, io, dir);
-    if (!proceed) return 1;
+    const liveDecisions: LiveDecisions = new Map();
+    const entered = await enterTarget(prompter, io, dir, liveDecisions);
+    if (entered === undefined) return 1;
 
-    // Week 6 R1/R2/R3 (the autonomous agent) aren't wired in here yet
-    // — this wraps the existing scripted "run" only, per this round's
-    // explicit scope.
-    return runCommand(dir, { live }, io);
+    return await runReplSession({
+      prompter,
+      io,
+      cwd,
+      today,
+      dir,
+      config: entered.config,
+      live: entered.live,
+      liveDecisions,
+    });
   } finally {
     prompter.close();
   }

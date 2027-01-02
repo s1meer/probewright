@@ -77,7 +77,7 @@ describe('createPrompter', () => {
     prompter.close();
   });
 
-  it('resolves a still-pending ask with "" when the input stream ends', async () => {
+  it('resolves a still-pending ask with null when the input stream ends', async () => {
     const stdout = collectingStdout();
     const input = new PassThrough();
     const prompter = createPrompter(input, stdout.write);
@@ -85,24 +85,25 @@ describe('createPrompter', () => {
     const pending = prompter.ask('Anyone there? ');
     input.end();
 
-    expect(await pending).toBe('');
+    // null, not '' — a caller that needs to tell real EOF apart from
+    // the user pressing enter on a blank line (the REPL loop) can.
+    expect(await pending).toBeNull();
     prompter.close();
   });
 
-  it('resolves immediately with "" for an ask() after the stream already ended', async () => {
+  it('resolves null for every ask() once the stream has already ended', async () => {
     const stdout = collectingStdout();
     const input = new PassThrough();
     input.end();
     const prompter = createPrompter(input, stdout.write);
 
-    // The first ask() on an already-ended stream still races rl's own
-    // 'close' event (not yet fired at the exact moment ask() is called)
-    // and resolves '' via the pending-resolver path, the same as the
-    // "still-pending" test above. By the second call, 'close' has
-    // definitely fired — this one exercises the early "already closed"
-    // return instead, with no rl.question() call at all.
-    expect(await prompter.ask('Q1: ')).toBe('');
-    expect(await prompter.ask('Q2: ')).toBe('');
+    // The async iterator is exhausted either way — first call and
+    // every call after it both resolve {done: true}, never throwing
+    // the "readline was closed" error a naive rl.question() re-call
+    // would (see createPrompter's own comment on why it's built this
+    // way instead).
+    expect(await prompter.ask('Q1: ')).toBeNull();
+    expect(await prompter.ask('Q2: ')).toBeNull();
     prompter.close();
   });
 
@@ -125,6 +126,17 @@ describe('createPrompter', () => {
 
     it('defaults to false on an empty answer', async () => {
       expect(await oneAnswer('', false)).toBe(false);
+    });
+
+    it('defaults on real EOF too (ask() resolves null, not just "")', async () => {
+      const stdout = collectingStdout();
+      const input = new PassThrough();
+      input.end();
+      const prompter = createPrompter(input, stdout.write);
+
+      expect(await prompter.askYesNo('Proceed?', false)).toBe(false);
+      expect(await prompter.askYesNo('Proceed?', true)).toBe(true);
+      prompter.close();
     });
 
     it('defaults to true on an empty answer when defaultYes is true', async () => {
