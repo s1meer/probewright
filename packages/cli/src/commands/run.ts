@@ -8,6 +8,7 @@ import {
   getPartialUsage,
   openScopedSession,
   KNOWN_RULE_NAMES,
+  MissingSecretError,
   type DriveTestStatus,
 } from '@probewright/runner';
 
@@ -201,12 +202,32 @@ export async function runCommand(
         });
         if (result.status === 'FAIL') exitCode = 1;
       } catch (error) {
-        const message = errorMessage(error);
         // Week 5 CLI, item 2: a thrown run (budget/policy/scope
         // violation) still made >=0 model calls before it threw —
         // getPartialUsage recovers their real cost so this line never
         // prints $0 for a run that actually spent something.
         const costUsd = getPartialUsage(error)?.costUsd ?? 0;
+        // REPL item 6: a secret that's simply never been set (e.g. no
+        // LOGIN_PASSWORD in the environment) isn't a policy/scope
+        // violation or a model mistake — it's a test that can't run yet.
+        // Reported as UNVERIFIED with a fix-it message, and doesn't fail
+        // the overall exit code, unlike every other thrown error here.
+        if (error instanceof MissingSecretError) {
+          const message = `set ${error.secretName} to run this`;
+          io.stdout(
+            `${fileName}: ${test.title} — UNVERIFIED (${message}) (cost $${costUsd.toFixed(6)})\n`,
+          );
+          summaries.push({
+            file: fileName,
+            title: test.title,
+            status: 'UNVERIFIED',
+            costUsd,
+            warnings: [],
+            error: message,
+          });
+          continue;
+        }
+        const message = errorMessage(error);
         io.stdout(
           `${fileName}: ${test.title} — FAIL (violation: ${message}) (cost $${costUsd.toFixed(6)})\n`,
         );

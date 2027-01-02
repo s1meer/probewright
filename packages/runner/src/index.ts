@@ -13,4 +13,4 @@ export { createModelAdapter } from './model/createModelAdapter.js';
 export type { ModelAdapter, ModelSettings } from './model/types.js';
 export { KNOWN_RULE_NAMES } from './assertions.js';
 export type { CheckRecord, CheckStatus } from './assertions.js';
-export { OffScopeRequestError } from './errors.js';
+export { MissingSecretError, OffScopeRequestError } from './errors.js';

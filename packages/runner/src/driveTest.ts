@@ -15,6 +15,7 @@ import type {
 } from './model/types.js';
 import { redactKnownSecrets, resolveVars } from './textHelpers.js';
 import { runExpect, runRule, type CheckRecord } from './assertions.js';
+import { MissingSecretError } from './errors.js';
 
 const SECRET_PLACEHOLDER_PATTERN = /^\{\{([A-Za-z_][A-Za-z0-9_-]*)\}\}$/;
 
@@ -457,7 +458,7 @@ function resolveSecretPlaceholder(
   }
   const value = process.env[name];
   if (!value) {
-    throw new Error(`secret env var not set: ${name}`);
+    throw new MissingSecretError(name);
   }
   return { ...action, value };
 }
